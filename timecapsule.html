@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TIME CAPSULE — System Design Survival</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --amber:#c8a84b;--amber-bright:#e8c46b;--amber-dim:#886a2a;
+  --amber-dark:#4a3a18;--amber-deeper:#2a2010;--amber-faint:#1a1408;
+  --bg:#07080a;--bg2:#0d0e10;--bg3:#101214;
+  --green:#40c870;--green-dim:#185a30;--green-dark:#0a1f12;
+  --red:#c84040;--red-dim:#5a1818;--red-dark:#100808;
+  --info:#5ab4e8;
+}
+body{background:var(--bg);font-family:'Share Tech Mono',monospace;color:var(--amber);min-height:100vh;overflow-x:hidden;}
+.scanlines{pointer-events:none;position:fixed;top:0;left:0;width:100%;height:100%;background:repeating-linear-gradient(to bottom,transparent 0,transparent 2px,rgba(0,0,0,0.12) 2px,rgba(0,0,0,0.12) 4px);z-index:999;}
+.vignette{pointer-events:none;position:fixed;top:0;left:0;width:100%;height:100%;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,0.65) 100%);z-index:998;}
+
+/* ── OVERLAY SCREENS ── */
+.overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:#040508;display:flex;align-items:center;justify-content:center;flex-direction:column;z-index:900;padding:24px;text-align:center;}
+.overlay.hidden{display:none;}
+.o-art{font-size:9px;line-height:1.35;color:var(--amber);white-space:pre;margin-bottom:22px;}
+.o-title{font-size:20px;color:var(--amber-bright);letter-spacing:6px;margin-bottom:8px;}
+.o-sub{font-size:10px;color:var(--amber-dim);letter-spacing:3px;margin-bottom:18px;}
+.o-body{font-size:12px;color:var(--amber-dim);max-width:560px;line-height:1.9;margin-bottom:28px;}
+.o-btn{background:transparent;border:1px solid var(--amber);color:var(--amber);font-family:'Share Tech Mono',monospace;font-size:12px;padding:10px 32px;cursor:pointer;letter-spacing:4px;transition:all .15s;}
+.o-btn:hover{background:var(--amber);color:var(--bg);}
+.o-tags{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-bottom:22px;}
+
+/* ── MAIN LAYOUT ── */
+.terminal{max-width:1180px;margin:0 auto;padding:14px;display:grid;grid-template-columns:1fr 320px;gap:12px;min-height:100vh;}
+.panel{border:1px solid var(--amber-dark);background:var(--bg2);padding:16px;display:flex;flex-direction:column;}
+.ph{font-size:10px;color:var(--amber-dim);letter-spacing:3px;border-bottom:1px solid var(--amber-deeper);padding-bottom:6px;margin-bottom:12px;}
+
+/* ── MAIN PANEL ── */
+#chapter-label{font-size:10px;color:var(--amber-dim);letter-spacing:2px;margin-bottom:10px;}
+#narrative{font-size:20.5px;line-height:1.85;color:var(--amber);margin-bottom:14px;min-height:120px;}
+.problem-box{border:1px solid var(--amber-dark);padding:12px 14px;background:var(--bg);margin-bottom:13px;display:none;}
+.problem-box.visible{display:block;}
+.pbl{font-size:9px;color:var(--amber-dim);letter-spacing:2px;margin-bottom:6px;}
+#problem-text{font-size:12px;color:var(--amber-bright);line-height:1.75;}
+
+/* iteration indicator */
+.iter-bar{display:flex;gap:6px;align-items:center;margin-bottom:10px;display:none;}
+.iter-bar.visible{display:flex;}
+.iter-pip{width:28px;height:4px;background:var(--amber-deeper);transition:background .3s;}
+.iter-pip.done{background:var(--amber-dim);}
+.iter-pip.active{background:var(--amber);}
+.iter-label{font-size:9px;color:var(--amber-dim);letter-spacing:2px;margin-left:4px;}
+
+#choices-area{display:flex;flex-direction:column;gap:7px;margin-bottom:13px;}
+.choice-btn{background:transparent;border:1px solid #2e2510;color:#8a7030;font-family:'Share Tech Mono',monospace;font-size:12px;padding:10px 13px;text-align:left;cursor:pointer;transition:all .15s;line-height:1.55;width:100%;}
+.choice-btn:hover:not(:disabled){border-color:var(--amber);color:var(--amber-bright);background:var(--amber-faint);}
+.choice-btn.wrong{border-color:var(--red-dim)!important;color:var(--red)!important;background:var(--red-dark)!important;animation:shake .3s ease;}
+.choice-btn.correct{border-color:var(--green-dim)!important;color:var(--green)!important;background:var(--green-dark)!important;}
+.choice-btn:disabled{cursor:not-allowed;}
+@keyframes shake{0%,100%{transform:translateX(0);}25%{transform:translateX(-5px);}75%{transform:translateX(5px);}};
+
+#feedback{font-size:12px;line-height:1.75;padding:10px 13px;border:1px solid var(--amber-deeper);background:var(--bg);display:none;margin-bottom:12px;}
+#feedback.err{border-color:var(--red-dim);color:var(--red);}
+#feedback.ok{border-color:var(--green-dim);color:var(--green);}
+
+#action-btn,#action-btn2{background:transparent;border:1px solid var(--amber);color:var(--amber);font-family:'Share Tech Mono',monospace;font-size:11px;padding:8px 18px;cursor:pointer;letter-spacing:2px;display:none;transition:all .15s;align-self:flex-start;}
+#action-btn:hover,#action-btn2:hover{background:var(--amber);color:var(--bg);}
+
+.status-bar{font-size:10px;color:var(--amber-dim);border-top:1px solid var(--amber-deeper);padding-top:8px;margin-top:auto;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;}
+
+/* ── SIDE PANEL ── */
+.biome-art{font-size:9px;line-height:1.4;color:var(--amber);text-align:center;white-space:pre;margin-bottom:10px;font-family:'Share Tech Mono',monospace;}
+.arch-diag{font-size:9.5px;line-height:1.55;color:var(--amber);white-space:pre;font-family:'Share Tech Mono',monospace;flex:1;min-height:140px;}
+.arch-diag .live{color:var(--amber);}
+/* .arch-diag .dim{color:#2a2010;} */
+.stat-row{display:flex;justify-content:space-between;font-size:11px;color:var(--amber-dim);margin-bottom:3px;}
+.stat-val{color:var(--amber);}
+.prog-bar{height:3px;background:var(--amber-deeper);margin-top:5px;margin-bottom:10px;}
+.prog-fill{height:100%;background:var(--amber);transition:width .5s;}
+.tag{font-size:9px;padding:2px 6px;border:1px solid #2e2510;color:#4a3a18;letter-spacing:1px;display:inline-block;}
+.tag.on{border-color:var(--amber);color:var(--amber);}
+.blink{animation:blink 1s step-end infinite;}
+@keyframes blink{50%{opacity:0;}}
+
+/* ── RESPONSIVE ── */
+@media(max-width:760px){
+  .terminal{grid-template-columns:1fr;}
+  .side-panel-wrap{display:none;}
+}
+</style>
+</head>
+<body>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<!-- INTRO -->
+<div class="overlay" id="intro">
+  <div class="o-art">╔══════════════════════════════════════════════════════════╗
+║  ████████╗██╗███╗   ███╗███████╗  ██████╗ █████╗ ██████╗ ║
+║     ██╔══╝██║████╗ ████║██╔════╝ ██╔════╝██╔══██╗██╔══██╗║
+║     ██║   ██║██╔████╔██║█████╗   ██║     ███████║██████╔╝║
+║     ██║   ██║██║╚██╔╝██║██╔══╝   ██║     ██╔══██║██╔═══╝ ║
+║     ██║   ██║██║ ╚═╝ ██║███████╗ ╚██████╗██║  ██║██║     ║
+║     ╚═╝   ╚═╝╚═╝     ╚═╝╚══════╝  ╚═════╝╚═╝  ╚═╝╚═╝     ║
+╚══════════════════════════════════════════════════════════╝</div>
+  <div class="o-title">TIME CAPSULE</div>
+  <div class="o-sub">SYSTEM DESIGN SURVIVAL — 10 BIOMES</div>
+  <div class="o-body">You are an engineer stranded inside an unknown time-capsule drifting through ten unpredictable biomes. Each biome presents a real engineering crisis. Your only tools: your knowledge of system design.<br><br>
+  The systems that fail you here are the same ones that fail in production. Learn why.<br><br>
+  <span style="color:var(--amber);">WARNING:</span> Each crisis shows you choices that look right but aren't. The correct answer only appears on your third encounter with each problem. Think before you click.</div>
+  <button class="o-btn" onclick="G.start()">BOOT SYSTEM ▶</button>
+</div>
+
+<!-- END -->
+<div class="overlay hidden" id="endscreen">
+  <div class="o-art" id="end-art"></div>
+  <div class="o-title" id="end-title"></div>
+  <div class="o-body" id="end-body"></div>
+  <div class="o-tags" id="end-tags"></div>
+  <button class="o-btn" onclick="G.restart()">RESTART MISSION ↺</button>
+</div>
+
+<!-- GAME -->
+<div class="terminal">
+  <div class="panel" id="main-panel">
+    <div class="ph">MISSION TERMINAL ── SYSTEM DESIGN ENGINE v1.0 &nbsp;<span class="blink">█</span></div>
+    <div id="chapter-label">CHAPTER — / 10</div>
+    <div id="narrative"></div>
+    <div class="problem-box" id="pbox">
+      <div class="pbl">◈ ENGINEERING CRISIS</div>
+      <div id="problem-text"></div>
+    </div>
+    <div class="iter-bar" id="iter-bar">
+      <div class="iter-pip" id="pip0"></div>
+      <div class="iter-pip" id="pip1"></div>
+      <div class="iter-pip" id="pip2"></div>
+      <span class="iter-label" id="iter-label">ATTEMPT 1 OF 3</span>
+    </div>
+    <div id="choices-area"></div>
+    <div id="feedback"></div>
+    <button id="action-btn" onclick="G.action()"></button>
+    <button id="action-btn2" onclick="G.action2()"></button>
+    <div class="status-bar">
+      <span id="sl">BIOME: INIT</span>
+      <span id="sr">SYSTEMS NOMINAL</span>
+    </div>
+  </div>
+
+  <div class="panel side-panel-wrap" style="gap:12px;">
+    <div>
+      <div class="ph">LIVE ARCHITECTURE</div>
+      <div class="biome-art" id="biome-art"></div>
+      <div class="arch-diag" id="arch-diag"></div>
+    </div>
+    <div>
+      <div class="ph">PROGRESS</div>
+      <div class="stat-row"><span>BIOME</span><span class="stat-val" id="s-ch">0 / 10</span></div>
+      <div class="prog-bar"><div class="prog-fill" id="s-prog" style="width:0%"></div></div>
+      <div class="stat-row"><span>ATTEMPTS THIS STAGE</span><span class="stat-val" id="s-att">0</span></div>
+      <div class="stat-row"><span>TOTAL ATTEMPTS</span><span class="stat-val" id="s-tot">0</span></div>
+    </div>
+    <div>
+      <div class="ph">CONCEPTS UNLOCKED</div>
+      <div id="concept-tags" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   DATA — 10 BIOMES
+   Each biome has:
+     narrative, problem, art, archBefore, archAfter
+     rounds[0] = all 4 wrong (iteration 1)
+     rounds[1] = all 4 wrong (iteration 2)
+     rounds[2] = correct appears among 4
+   ═══════════════════════════════════════════════════════════════ */
+const BIOMES = [
+
+/* ══════════════════════════════════════════════════
+   BIOME 1 — FROZEN WASTES — Load Balancing
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 1 / 10 ── THE FROZEN WASTES",
+  biome:"THE FROZEN WASTES",
+  concept:"LOAD BALANCING",
+  art:`
+  .***.    .**.
+ *     *  *   *
+  *    **     *
+   '***''***''
+  / CAPSULE  \\
+ |  [ YOU ]  |
+  \\_________/
+  ~snow~snow~`,
+  archBefore:`
+  ┌──────────┐
+  │ CLIENTS  │
+  └────┬─────┘
+       │ ALL TRAFFIC
+  ┌────▼─────┐
+  │  SERVER  │◄── OVERLOAD
+  │  [BOOM]  │
+  └──────────┘`,
+  archAfter:`
+  ┌──────────┐
+  │ CLIENTS  │
+  └────┬─────┘
+  ┌────▼─────┐
+  │   LOAD   │
+  │ BALANCER │
+  └──┬──┬──┬─┘
+  ┌──▼┐┌─▼┐┌▼──┐
+  │S1 ││S2 ││S3 │
+  └───┘└───┘└───┘`,
+  narrative:`BOOT SEQUENCE COMPLETE.
+
+The capsule slams into a frozen tundra. Temperature: -89°C. Your distress beacon fires. Thousands of automated rescue probes are pinging your location — 12,400 requests per second — all hitting your single communication server.
+
+CPU: 98%. Memory: 94%. Response time: 8,200ms. SLA requires <200ms.
+
+You have 3 additional server instances ready. The rescue protocol accepts stateless HTTP — no session state required between requests.
+
+The server will crash in minutes.`,
+  problem:`Communication server: 1 instance
+Incoming traffic: 12,400 req/s
+CPU: 98%, Memory: 94%, Response: 8,200ms
+Available: 3 additional identical server instances
+Request type: stateless HTTP (no session affinity needed)
+SLA: response < 200ms
+
+How do you distribute this load across all 4 servers?`,
+  rounds:[
+    // ── Iteration 1: all wrong ──
+    [
+      {text:"A) Replicate the server binary to all 4 instances and update the beacon DNS to a single A record pointing to instance 1. The others stay as hot standbys.",wrong:true,
+       feed:`SYSTEM FAILURE — Hot standbys that never receive traffic solve nothing.\n\nA single A record routes 100% of traffic to instance 1. The other three sit idle. CPU still at 98%. You've consumed 3x the resources with 0x the benefit.\n\nStandbys are for failover, not load distribution. Try again.`},
+      {text:"B) Use IP hashing — hash each probe's source IP to deterministically assign it to one of 4 servers.",wrong:true,
+       feed:`SYSTEM FAILURE — IP hashing creates hot spots here.\n\nRescue probes likely originate from a small number of automated systems with fixed IPs. IP hash will cluster 80% of traffic to 1-2 servers. You need even distribution, not deterministic mapping.\n\nTry again.`},
+      {text:"C) Upgrade the single server: 4× CPU cores and 4× RAM (vertical scaling).",wrong:true,
+       feed:`SYSTEM FAILURE — Vertical scaling has a hardware ceiling and no redundancy.\n\nEven after upgrade, one machine still absorbs all 12,400 req/s. Any failure = total blackout. And you cannot vertically scale beyond what hardware allows — you cannot add CPU mid-crisis.\n\nTry again.`},
+      {text:"D) Rate-limit probes to 3,000 req/s total. Reject excess traffic with HTTP 429.",wrong:true,
+       feed:`SYSTEM FAILURE — You are rate-limiting your own rescue signal.\n\nDropping 75% of probe responses means most probes mark your beacon as offline or unreachable. Your signal vanishes from the rescue grid. This is the wrong trade.\n\nTry again.`},
+    ],
+    // ── Iteration 2: all wrong ──
+    [
+      {text:"A) Add a CDN in front of the server to cache probe responses at the edge.",wrong:true,
+       feed:`SYSTEM FAILURE — Probe pings are dynamic queries, not cacheable assets.\n\nEach probe sends a unique status request expecting a real-time response from your capsule. A CDN caching stale "I'm alive" signals would give probes false confidence about your actual status. CDNs cache static content — not rescue beacons.\n\nTry again.`},
+      {text:"B) Implement server-side request queuing — accept all 12,400 req/s into an in-memory queue, process sequentially.",wrong:true,
+       feed:`SYSTEM FAILURE — A queue serializes parallel work into a line.\n\nAt 200ms response target and 12,400 queued requests, the last probe in queue waits 2,480 seconds. The queue fills RAM, then crashes. You've added latency without adding capacity.\n\nTry again.`},
+      {text:"C) Partition probes by their last message timestamp — older pings go to server 1, recent pings to server 2.",wrong:true,
+       feed:`SYSTEM FAILURE — Manual partitioning by timestamp creates time-based hot spots.\n\nAll probes are pinging right now. "Recent" pings = all 12,400. Server 2 gets everything. Server 1 stays idle. You've re-created the single-server problem with extra steps.\n\nTry again.`},
+      {text:"D) Move to UDP instead of HTTP — lower protocol overhead means the server can handle more requests.",wrong:true,
+       feed:`SYSTEM FAILURE — Protocol overhead is not the bottleneck here.\n\nHTTP overhead is negligible at this scale. The bottleneck is CPU and memory saturation from business logic, not TCP handshake cost. Switching to UDP also breaks the rescue protocol specification.\n\nTry again.`},
+    ],
+    // ── Iteration 3: correct appears ──
+    [
+      {text:"A) Implement consistent hashing across 4 servers to balance probe assignments.",wrong:true,
+      feed:`SYSTEM FAILURE — Consistent hashing is for partitioned data stores, not stateless request distribution.\n\nConsistent hashing assigns each key to a specific node — it's designed so adding/removing nodes only rebalances a fraction of keys. It's the right tool for distributed caches and databases.\n\nFor stateless HTTP, you don't need key-based affinity. You need even distribution. Round-Robin does this with less complexity.\n\nTry again.`},
+      {text:"B) Anycast routing — advertise the same IP from all 4 servers; probes auto-route to the nearest.",wrong:true,
+      feed:`SYSTEM FAILURE — Anycast requires BGP-level network control you don't have inside a time capsule.\n\nAnycast routes based on network topology proximity, not load. If 90% of probes are nearby, all 90% hit the same server. Load distribution is incidental, not guaranteed.\n\nTry again.`},
+      {text:"C) Round-Robin Load Balancer in front of all 4 servers. Each new request rotates to the next server. Health checks auto-remove failed nodes.",wrong:false,
+       feed:`CORRECT — Round-Robin Load Balancing.\n\nRequests are stateless — no session affinity needed. Round-Robin distributes evenly: ~3,100 req/s per server. Response time: 8,200ms → ~180ms.\n\n• Layer 7 LB routes at HTTP level — can inspect headers, paths, cookies\n• Round-Robin is O(1) per routing decision with zero state overhead\n• Health checks auto-eject failed nodes and redistribute their share\n• This is horizontal scaling: scale OUT with identical instances, not UP with bigger hardware\n\nThe tundra can't stop you now.`},
+      {text:"D) Two-tier architecture — add a DNS load balancer above 2 HTTP load balancers, each feeding 2 servers.",wrong:true,
+       feed:`SYSTEM FAILURE — Over-engineered for the problem.\n\nTwo tiers of load balancing add failure points and latency hops without increasing capacity. DNS TTL also means probe clients cache the DNS response and keep hitting the same LB. A single well-configured L7 load balancer handles this.\n\nTry again.`},
+    ],
+  ],
+  tags:["LOAD BALANCER","ROUND-ROBIN","HORIZONTAL SCALE","STATELESS","HEALTH CHECKS"],
+  successNarrative:`Round-Robin comes online. Probe traffic fans across four servers. Response time: 182ms. Beacon stable.
+
+A coordinate pulses on the console. The capsule cracks the ice shelf and accelerates into the next biome.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 2 — LAVA FIELDS — Caching
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 2 / 10 ── THE LAVA FIELDS",
+  biome:"THE LAVA FIELDS",
+  concept:"CACHING",
+  art:`
+  ^ ^ ^ ^ ^ ^
+ /|X|/|X|/|X\\
+~~~~MAGMA~~~~~
+   [CAPSULE]
+  temp: 1400°C`,
+  archBefore:`
+  ┌──────────┐
+  │ SENSORS  │ 20,000 reads/s
+  └────┬─────┘
+  ┌────▼─────┐
+  │    DB    │◄── MELTING
+  │ 500 r/s  │    (4000% load)
+  └──────────┘`,
+  archAfter:`
+  ┌──────────┐
+  │ SENSORS  │
+  └────┬─────┘
+  ┌────▼─────┐
+  │  CACHE   │ hit rate ~99%
+  │ (Redis)  │ TTL: 30s
+  └────┬─────┘
+  ┌────▼─────┐ on miss only
+  │    DB    │ ~20 reads/s
+  └──────────┘`,
+  narrative:`Cooling basalt everywhere. Geothermal sensors generate temperature readings every 30ms, but navigation systems, monitoring dashboards, and alert services are polling for the latest temperature data 20,000 times per second, hammering the database.
+
+Problem: the data only changes every 30 seconds. You're hitting the DB 20,000 times per second for values that haven't moved.
+
+Database I/O: maxed. Connection pool: exhausted. Queries: timing out.
+
+The capsule is flying blind through an active lava field.`,
+  problem:`Temperature read rate: 20,000 reads/second
+DB capacity: 500 reads/second (4,000% overload)
+Data update frequency: every 30 seconds
+Query pattern: same 12 temperature keys, read repeatedly
+Current state: DB connection pool exhausted, queries timeout
+
+How do you reduce database load without losing sensor accuracy?`,
+  rounds:[
+    [
+      {text:"A) Add 40 read replica databases. Distribute 20,000 queries across all replicas.",wrong:true,
+       feed:`SYSTEM FAILURE — You're treating a caching problem as a scaling problem.\n\nYou're still hitting disk 20,000 times/second for data that doesn't change. 40 replicas = 500 req/s each — you've just spread the waste. Replication lag also means replicas may serve different stale values from each other.\n\n40x the infrastructure cost, 0x improvement in read efficiency.\n\nTry again.`},
+      {text:"B) Compress database responses — reduce I/O by gzipping temperature payloads.",wrong:true,
+       feed:`SYSTEM FAILURE — Compression reduces transfer size, not query volume.\n\nYou're still making 20,000 round-trips per second. CPU overhead from compress/decompress increases per-query cost. The bottleneck is connection pool exhaustion and disk IOPS — not bandwidth.\n\nTry again.`},
+      {text:"C) Switch from polling to push — sensors push data to subscribers instead of polling.",wrong:true,
+       feed:`SYSTEM FAILURE — Push architecture solves delivery topology, not read amplification.\n\nIf 20,000 sensors receive pushed updates and then immediately store+re-query the DB to confirm, you haven't reduced DB load. Push removes the polling interval but the read fan-out from downstream consumers remains.\n\nTry again.`},
+      {text:"D) Shard the database by sensor ID across 8 nodes.",wrong:true,
+       feed:`SYSTEM FAILURE — Sharding increases write throughput, not read efficiency for repeated identical keys.\n\nAll 12 temperature keys are queried identically across all 20,000 requests. Sharding distributes different key ranges — but if everyone queries the same 12 hot keys, they all still route to the same shard nodes.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Increase DB connection pool size from 100 to 2,000 connections.",wrong:true,
+       feed:`SYSTEM FAILURE — More connections don't create more disk throughput.\n\nConnections are cheap; disk I/O is not. 2,000 concurrent connections all waiting on the same disk saturation creates 2,000 threads in wait state, consuming OS resources. The underlying bottleneck — 20,000 reads/s for 12 keys — is unchanged.\n\nTry again.`},
+      {text:"B) Use a materialized view — precompute the 12 temperature values into a summary table that queries read instead.",wrong:true,
+       feed:`SYSTEM FAILURE — Materialized views reduce query complexity, not query volume.\n\nA materialized view still lives in the database. You still make 20,000 queries per second to it — you've just made each query slightly cheaper. At 4,000% load, cheaper per-query doesn't move the needle.\n\nTry again.`},
+      {text:"C) Debounce sensor queries — enforce a 100ms minimum between repeated reads of the same key.",wrong:true,
+       feed:`SYSTEM FAILURE — Debouncing introduces artificial latency into a real-time sensor system.\n\n100ms gaps mean you miss temperature spikes shorter than that window. In an active lava field, a spike that lasts 80ms before becoming lethal goes undetected. You've traded safety for DB comfort.\n\nTry again.`},
+      {text:"D) Pre-warm the database — load all 12 keys into DB working memory (shared_buffers) on startup.",wrong:true,
+       feed:`SYSTEM FAILURE — Buffer warming helps cold-start latency, not sustained query volume.\n\nEven with all 12 keys in shared_buffers (memory-resident), the database still processes 20,000 query round-trips per second: parsing SQL, locking, returning result sets. Parsing + lock overhead still saturates the DB at this volume.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Write-through cache — every sensor write goes to cache AND DB simultaneously.",wrong:true,
+      feed:`SYSTEM FAILURE — Write-through solves write consistency, not read volume.\n\nYour problem is 20,000 reads/s for data that doesn't change. Write-through ensures cache stays consistent with DB on writes — but your workload is read-dominated. You still need TTL-based caching for reads.\n\nTry again.`},
+      {text:"B) Application-level memoization — cache results in each service's local memory per process.",wrong:true,
+      feed:`SYSTEM FAILURE — Per-process local caches don't share state across instances.\n\nWith multiple sensor service instances, each has its own local cache. All instances hit the DB on their first miss — you reduce load by 1/N at best, where N is instances. A shared cache (Redis) serves all instances with a single warm cache.\n\nTry again.`},
+      {text:"C) GraphQL DataLoader — batch all 12 key requests into a single DB round-trip per tick.",wrong:true,
+      feed:`SYSTEM FAILURE — Batching reduces round-trips per tick, not per-second volume.\n\nIf sensors query every 50ms and you batch per tick, you make 20 batched DB calls per second instead of 20,000 individual ones. That helps — but you still make 20 DB calls/second for data that changes every 30s. Caching eliminates 99.9% of those.\n\nTry again.`},
+      {text:"D) In-memory cache (Redis) in front of the DB. Cache the 12 keys with 30s TTL. Serve cache hits directly — query DB only on miss or expiry.",wrong:false,
+       feed:`CORRECT — Cache-Aside Pattern with TTL.\n\nWith a 30s TTL matching data update frequency, cache hit rate approaches 99.9%. DB load: 20,000 req/s → ~20 req/s (one miss per key per 30s window).\n\n• TTL (Time-To-Live): entries expire after 30s, forcing exactly one DB refresh per update cycle\n• Cache-aside: app checks cache first, populates on miss, subsequent reads served from RAM\n• Redis latency: ~0.1ms vs disk at ~5ms — 50x faster per read\n• Hot data: 12 repeated identical keys are textbook cache candidates\n\nDB load drops 99.9%. Sensors see microsecond responses.`},
+    ],
+  ],
+  tags:["CACHING","REDIS","TTL","CACHE-ASIDE","READ-HEAVY","HOT KEYS"],
+  successNarrative:`Redis absorbs the read storm. DB load: 98% drop. Sensors respond in 0.1ms. The lava field doesn't care — but the capsule does.
+
+Coordinates update. The capsule vaults the lava shelf.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 3 — STORM OCEAN — Message Queues & Async
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 3 / 10 ── THE STORM OCEAN",
+  biome:"THE STORM OCEAN",
+  concept:"MESSAGE QUEUES",
+  art:`
+ ~~~^~~~^~~~^~~
+~  STORM SURGE ~
+ ~~~^~~~^~~~^~~
+    [CAPSULE]
+   ..bobbing..
+  ~~~~~~~~~~~~`,
+  archBefore:`
+  WAVE HIT
+    │ sync chain
+    ▼ 80ms  LOG
+    ▼ 120ms ALERT
+    ▼ 200ms MAP
+    ▼ 150ms CHECK
+    = 550ms TOTAL
+  freq: 1/200ms ← DROPS`,
+  archAfter:`
+  WAVE HIT ──► QUEUE (durable)
+               │pub/sub
+         ┌─────┼─────┐
+       LOG  ALERT   MAP
+      (async)(async)(async)
+      independent consumers`,
+  narrative:`The storm ocean. Wave impact sensors are critical.
+
+Each wave hit triggers a synchronous chain: log event → send crew alert → update wave map → check structural integrity. Total: 550ms per event. But waves hit every 200ms during storms.
+
+The chain can't keep up. Events queue in RAM. RAM fills. Events drop.
+
+Current status: losing 1 in 3 wave events. You cannot afford to miss a structural integrity warning.`,
+  problem:`Wave hit event triggers sequential chain:
+  1. Log to database: 80ms
+  2. Send crew alert: 120ms
+  3. Update wave map: 200ms
+  4. Check structural integrity: 150ms
+  Total: 550ms per hit
+
+Wave frequency during storms: 1 every 200ms
+Result: events drop when in-memory buffer fills
+CRITICAL: zero wave events can be lost
+
+How do you redesign this pipeline?`,
+  rounds:[
+    [
+      {text:"A) Run all 4 operations in parallel threads on the same server. Reduce total time from 550ms to 200ms (slowest step).",wrong:true,
+       feed:`SYSTEM FAILURE — Parallelism helps latency, not durability or backpressure.\n\nAt 1 wave/200ms and 200ms parallel processing time, you're at exact capacity with zero headroom. Any processing spike or wave cluster = dropped events. More critically: events still live in process memory. A server crash loses everything in-flight.\n\nTry again.`},
+      {text:"B) Increase the wave sensor's RAM buffer from 100 to 10,000 pending events.",wrong:true,
+       feed:`SYSTEM FAILURE — RAM buffers are volatile and not a solution.\n\nA crash, power spike, or impact wipes RAM. You've delayed the overflow problem, not solved it. The downstream 550ms chain still can't consume events fast enough — the buffer just takes longer to fill before dropping.\n\nTry again.`},
+      {text:"C) Rate-limit wave events — process only 1 per 600ms, discard the rest.",wrong:true,
+       feed:`SYSTEM FAILURE — Intentionally discarding events violates the zero-loss requirement.\n\nThe event you dropped might precede structural failure by 400ms. The requirement is explicit: zero events lost.\n\nTry again.`},
+      {text:"D) Combine all 4 operations into one optimized stored procedure — run everything in the database to cut network round-trips.",wrong:true,
+       feed:`SYSTEM FAILURE — Consolidation makes coupling worse, not better.\n\nIf the stored procedure fails halfway through, you've partially logged but not alerted. You've created a partial-update failure mode. Also, 4 different operations with different failure surfaces (network alert, map service, integrity checker) should not run inside a DB transaction.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Use a thread pool with 10 workers to process events in parallel, each handling one event at a time.",wrong:true,
+       feed:`SYSTEM FAILURE — Thread pools don't provide durability.\n\nA 10-worker pool might consume the 550ms chain faster in parallel — but if the process dies, all events across all 10 threads are lost. Thread pools are in-memory constructs. You need persistence.\n\nTry again.`},
+      {text:"B) Stream events to a log file; a background daemon tails the file and processes each event.",wrong:true,
+       feed:`SYSTEM FAILURE — File tailing is fragile and operationally complex.\n\nFile systems don't provide consumer acknowledgment, replay semantics, or fan-out to multiple consumers. If the daemon crashes mid-process, you lose the file offset and can't resume. This reinvents a message queue, poorly.\n\nTry again.`},
+      {text:"C) Replace the synchronous chain with async/await in the application code — don't block the event thread.",wrong:true,
+       feed:`SYSTEM FAILURE — async/await is still in-process and still volatile.\n\nAsync/await prevents thread blocking but events still live in process memory. A crash loses them. You also still need all 4 consumers to eventually process — async only helps the event ingestion thread, not the downstream processing.\n\nTry again.`},
+      {text:"D) Batch wave events — accumulate 100 events then process them together every 5 seconds.",wrong:true,
+       feed:`SYSTEM FAILURE — Batching introduces 5-second alert delay for structural events.\n\nA structural integrity warning that arrives 5 seconds late in a storm is not a warning — it's a post-mortem. Real-time events with safety implications cannot tolerate fixed batch delays.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Publish each wave hit to a durable message queue (Kafka). Four independent consumers subscribe: logger, alerter, map updater, integrity checker. Each processes at its own pace.",wrong:false,
+       feed:`CORRECT — Pub/Sub with a Durable Message Queue.\n\nThe wave sensor does one operation: publish to Kafka (~2ms). The queue persists events to disk — they cannot be lost even on crash.\n\n• Decoupling: producer knows nothing about consumers\n• Durability: Kafka persists to disk with replication — events survive restarts\n• Fan-out: one event, four independent consumers processing concurrently\n• Backpressure: slow consumers process at their own rate without affecting ingestion\n• Replay: if integrity-checker crashes, it resumes from its last committed offset\n\nEvent ingestion: 200ms → 2ms. Zero events dropped.`},
+      {text:"B) Use a Redis pub/sub channel — publish wave events and have all 4 services subscribe.",wrong:true,
+       feed:`SYSTEM FAILURE — Redis pub/sub is in-memory and not durable.\n\nRedis pub/sub discards messages with no active subscriber. If the integrity-checker service is down when a wave hits, that message is gone. Redis Streams (with consumer groups and persistence) would work — but basic Redis pub/sub does not.\n\nTry again.`},
+      {text:"C) Use a REST webhook pattern — wave sensor POSTs to each of the 4 service endpoints directly.",wrong:true,
+       feed:`SYSTEM FAILURE — Synchronous webhooks to 4 endpoints = 4× the latency and coupling.\n\nPOSTing to 4 endpoints sequentially is still 550ms. In parallel: you're blocked until all 4 acknowledge. If map-update service is down, the webhook fails and you lose the event. You've replaced a chain with a fan — same durability problem.\n\nTry again.`},
+      {text:"D) Write wave events to a PostgreSQL events table; each consumer polls it on a timer.",wrong:true,
+       feed:`SYSTEM FAILURE — Polling databases for events is the anti-pattern queues were invented to replace.\n\nPolling creates constant DB load even when no events exist. It introduces polling-interval latency. Multiple consumers polling the same table create lock contention. This is the right durability property (DB persists) with the wrong delivery mechanism.\n\nTry again.`},
+    ],
+  ],
+  tags:["MESSAGE QUEUE","KAFKA","PUB/SUB","ASYNC","DECOUPLING","DURABILITY","BACKPRESSURE"],
+  successNarrative:`Kafka absorbs every wave hit. Four consumers process independently. Zero events dropped. The capsule weathers the storm.
+
+A coordinate burns through the static. The ocean recedes.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 4 — DATA DESERT — Microservices
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 4 / 10 ── THE DATA DESERT",
+  biome:"THE DATA DESERT",
+  concept:"MICROSERVICES",
+  art:`
+  . . . . . . .
+    .       .
+  DATA DESERT
+  [CAPSULE]
+  --scanning--
+  . . . . . . .`,
+  archBefore:`
+  ┌─────────────────┐
+  │    MONOLITH     │
+  │ profiles+nav    │
+  │ +starmaps+life  │
+  │ support (all!)  │
+  └─────────────────┘
+  8-min deploy. everything
+  offline. 12x/week.`,
+  archAfter:`
+  ┌───────────────┐
+  │  API GATEWAY  │
+  └┬────┬────┬────┘
+  ┌▼─┐┌─▼┐┌──▼┐┌▼────┐
+  │PR││NA││MAP││LIFE │
+  │OF││VI││SVC││SUPP │
+  └──┘└──┘└───┘└─────┘
+  each deploys independently`,
+  narrative:`The data desert. Flat. Endless. Nothing changes — except the star map renderer, which leaks memory every 72 hours.
+
+The capsule runs a monolith: profiles, navigation, star maps, and life support — all one codebase, one process, one deployment unit.
+
+To patch the star map memory leak: redeploy the entire monolith. 8 minutes of everything offline — navigation blind, life support diagnostics frozen.
+
+You've redeployed 12 times this week.`,
+  problem:`Monolith components: user profiles, navigation, star map rendering, life support diagnostics
+Deployment time: 8 minutes (entire system offline)
+Deploy frequency: 12x/week (mostly star map renderer bugs)
+Team structure: 4 separate engineering teams, one per domain
+CRITICAL: life support and navigation must NEVER go offline simultaneously
+Star map bugs account for 90% of deploy triggers
+
+How do you restructure to achieve independent deployability?`,
+  rounds:[
+    [
+      {text:"A) Keep the monolith but implement feature flags — toggle the star map renderer on/off without redeploying.",wrong:true,
+       feed:`SYSTEM FAILURE — Feature flags suppress symptoms, not coupling.\n\nThe monolith still deploys as one unit for any change. A memory leak in the star map process still runs inside the monolith — it consumes shared heap. Feature flags don't isolate memory spaces. A hard crash corrupts shared state and takes down everything.\n\nTry again.`},
+      {text:"B) Add a second identical monolith instance. Use blue-green deployment — traffic on green, deploy to blue, swap.",wrong:true,
+       feed:`SYSTEM FAILURE — Blue-green reduces downtime but doesn't solve coupling.\n\nYou still deploy the entire application for a star map patch. Blue-green cuts the 8-minute outage — but 4 separate teams deploying to one binary still create merge conflicts, deployment coordination, and shared ownership of every service.\n\nTry again.`},
+      {text:"C) Containerize the monolith with Docker. Containers make deploys faster and more portable.",wrong:true,
+       feed:`SYSTEM FAILURE — A container is packaging, not architecture.\n\nPutting the monolith in one Docker image still restarts everything on deploy. The coupling is architectural — all domains share the same process. Docker doesn't change process isolation.\n\nTry again.`},
+      {text:"D) Create a plugin system — star map renderer loads as a hot-swappable plugin without restarting the process.",wrong:true,
+       feed:`SYSTEM FAILURE — Hot-swap plugins share process memory and create complex dependency graphs.\n\nA leaking plugin eventually exhausts the shared heap. Unloading a plugin doesn't guarantee GC collects its objects immediately. You've added complexity without achieving true isolation.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Split the codebase into 4 modules in a monorepo, each with independent CI pipelines but deployed together.",wrong:true,
+       feed:`SYSTEM FAILURE — Shared deployment negates independent deployability.\n\nModular code in a monorepo is good developer hygiene — but if all 4 modules ship in one deployment artifact, star map bugs still trigger full system restarts. Deployment independence requires separate deployment artifacts.\n\nTry again.`},
+      {text:"B) Use a serverless architecture — deploy each function independently. Star map = one Lambda function.",wrong:true,
+       feed:`SYSTEM FAILURE — Serverless is valid but doesn't address your specific constraints.\n\nLambda cold starts are problematic for life support diagnostics requiring consistent low latency. Also, serverless is a deployment model, not a service decomposition strategy — you still need to define service boundaries correctly first.\n\nTry again.`},
+      {text:"C) Vertical slice architecture — organize code by feature (each slice owns its DB + logic + UI layer) but deploy as one application.",wrong:true,
+       feed:`SYSTEM FAILURE — Vertical slices improve code organization, not deployment independence.\n\nSame problem: one deployable artifact. A star map slice bug still requires deploying all slices. Good architecture for a monolith, not a solution to the deployment coupling problem.\n\nTry again.`},
+      {text:"D) Event-driven monolith — components communicate via internal events instead of direct calls, making them loosely coupled.",wrong:true,
+       feed:`SYSTEM FAILURE — Internal events decouple runtime behavior but not deployment.\n\nLoosely coupled components inside one process still crash together and deploy together. Internal event buses are useful but they don't give you independent deployment, independent scaling, or process-level fault isolation.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Extract only the star map renderer as a separate service. Keep the other three components in the monolith.",wrong:true,
+      feed:`SYSTEM FAILURE — Partial extraction solves today's problem, not the architecture.\n\nNext month, navigation has a bug. You redeploy the remaining monolith (profiles + navigation + life support) — still 8 minutes offline for life support. You've done partial surgery when you needed a full restructure.\n\nTry again.`},
+      {text:"B) Run 4 copies of the full monolith. Each team owns one copy and deploys it independently.",wrong:true,
+      feed:`SYSTEM FAILURE — 4 copies of the monolith = 4x the resource consumption with no architectural improvement.\n\nEach copy runs all 4 services. Teams step on each other's data models since all 4 copies share the same database schema. You've created 4 independent failure domains that all do the same thing.\n\nTry again.`},
+      {text:"C) Split into 4 independent microservices (profiles, navigation, star maps, life support). Each runs in its own process, deploys independently, has its own CI/CD pipeline. API Gateway routes requests.",wrong:false,
+       feed:`CORRECT — Microservices with API Gateway.\n\nEach service:\n• Deploys independently: star map patch = only star map restarts (~30s, not 8 min)\n• Fails independently: star map crash doesn't touch life support\n• Scales independently: navigation gets more resources during orbital maneuvers\n• Owned independently: each team owns one service without merge conflicts\n\nThe API Gateway is the single entry point — handles routing, auth, rate limiting. Clients don't know service addresses.\n\nConway's Law: your 4-team structure maps naturally to 4 services. Organizations build systems that mirror their communication structure. You already had the right teams — now you have the right architecture.`},
+      {text:"D) Strangler Fig pattern — gradually replace monolith pieces with microservices over 18 months while keeping the monolith live.",wrong:true,
+       feed:`SYSTEM FAILURE — Strangler Fig is a migration strategy, not an immediate solution.\n\nYou're in a lava field. You need independent deployability now, not in 18 months. Strangler Fig is the right long-term approach for live production systems — but you're describing the destination, not the current action needed.\n\nTry again.`},
+    ],
+  ],
+  tags:["MICROSERVICES","API GATEWAY","CONWAYS LAW","INDEPENDENT DEPLOY","FAULT ISOLATION"],
+  successNarrative:`Four services. Four pipelines. Star map patched in 28 seconds while life support and navigation ran uninterrupted.
+
+The desert yields a partial home signal. One coordinate confirmed.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 5 — FROZEN VOID — DB Replication
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 5 / 10 ── THE FROZEN VOID",
+  biome:"THE FROZEN VOID",
+  concept:"DB REPLICATION",
+  art:`
+  *  .  *  .  *
+   .  VOID  .
+  *  .  *  .  *
+    [CAPSULE]
+  >> HOME SIGNAL`,
+  archBefore:`
+  WRITE ──► PRIMARY DB
+  READ  ──► PRIMARY DB
+         single point
+         of failure`,
+  archAfter:`
+  WRITE ──► PRIMARY ──► REPLICA1
+                  └───► REPLICA2
+  READ  ──► REPLICA1 or REPLICA2
+         sync replication
+         zero data loss`,
+  narrative:`The void. Just the faint signal of home — 40 light-seconds away.
+
+Your navigation database holds the home coordinates. It's a single PostgreSQL node. Everything you've built feeds into it.
+
+If it fails before you reach home, the coordinates are gone.
+
+You have 2 additional database instances available and 60 seconds to make this database fault-tolerant.`,
+  problem:`Navigation DB: single PostgreSQL node
+Data: home coordinates (cannot be lost — ever)
+Read traffic: 9,000 reads/second (telemetry)
+Write traffic: 50 writes/second (sensor logging)
+RTO (Recovery Time Objective): < 30 seconds
+RPO (Recovery Point Objective): 0 data loss (zero)
+Available: 2 additional DB instances
+
+How do you make this fault-tolerant?`,
+  rounds:[
+    [
+      {text:"A) Daily backups to cold storage (S3). If DB fails, restore from latest backup.",wrong:true,
+       feed:`SYSTEM FAILURE — Daily backups tolerate up to 24 hours of data loss.\n\nRPO = 0 means zero data loss. Any backup created before now means today's coordinate updates are lost on failure. Cold storage restore also takes 20-40 minutes — your RTO is 30 seconds.\n\nBackups are for disaster recovery, not high availability.\n\nTry again.`},
+      {text:"B) Shard the database across 3 nodes — split data by key range across all 3 instances.",wrong:true,
+       feed:`SYSTEM FAILURE — Sharding spreads data, it doesn't replicate it.\n\nWith sharding, each node holds one-third of your data. If one shard dies, that third of your data is completely inaccessible. You've spread your single point of failure across 3 nodes — you haven't eliminated it.\n\nTry again.`},
+      {text:"C) Use eventual consistency — writes commit on primary, async sync to replicas when network allows.",wrong:true,
+       feed:`SYSTEM FAILURE — Async replication violates RPO = 0.\n\nWith async replication, if primary fails between a write completing and the async sync arriving at replicas, that write is permanently lost. For home coordinates, that lost write = lost forever.\n\nEventual consistency is valid for shopping carts. Not for navigation data in deep space.\n\nTry again.`},
+      {text:"D) Use a shared-disk cluster — multiple DB nodes all mount the same network-attached storage volume.",wrong:true,
+       feed:`SYSTEM FAILURE — Shared disk is a single point of failure at the storage layer.\n\nIf the NAS fails, all nodes lose their data simultaneously. You've moved the SPOF from compute to storage, not eliminated it.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Implement two-phase commit across 3 nodes — writes must be acknowledged by all 3 before committing.",wrong:true,
+       feed:`SYSTEM FAILURE — Two-phase commit (2PC) is correct for transactions, not for replication topology.\n\n2PC coordinates distributed transactions across multiple databases that each own different data. Your scenario is one logical database with copies. Also, 2PC requires all participants to acknowledge — if one replica is slow, all writes are blocked.\n\nTry again.`},
+      {text:"B) Use Galera Cluster — multi-master synchronous replication, any node accepts writes.",wrong:true,
+       feed:`SYSTEM FAILURE — Multi-master introduces write conflict resolution complexity.\n\nWith 3 masters all accepting writes, two nodes can receive conflicting writes for the same row simultaneously. Conflict resolution either blocks one write or loses one — both violate RPO = 0 for coordinate data.\n\nFor your read-heavy, low-write workload, one primary with replicas is the right model.\n\nTry again.`},
+      {text:"C) Enable Point-In-Time Recovery (PITR) — continuous WAL archiving lets you restore to any second.",wrong:true,
+       feed:`SYSTEM FAILURE — PITR is for recovery time travel, not for RTO < 30 seconds.\n\nPITR lets you restore a DB to a specific second in the past by replaying WAL logs. Restoration takes minutes to hours depending on backup age. Your RTO is 30 seconds — PITR alone can't meet that.\n\nTry again.`},
+      {text:"D) Use a connection pooler (PgBouncer) in front of the DB — if the primary dies, reconnect to a standby.",wrong:true,
+       feed:`SYSTEM FAILURE — A connection pooler doesn't replicate data.\n\nPgBouncer routes connections — it doesn't copy data to standbys. If the primary dies and no replication was set up, PgBouncer has nowhere to reconnect to with your data intact.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Synchronous streaming replication: primary replicates to 2 standbys synchronously before ACKing writes. Reads distributed across all 3. Automatic failover promotes standby if primary dies.",wrong:false,
+       feed:`CORRECT — Synchronous Replication with Read Replicas.\n\nSynchronous replication: write is ACKed only after both standbys confirm receipt. RPO = 0 guaranteed — both standbys always have every committed write.\n\nIf primary dies: standby promotes in <30s with identical data. RTO met.\n\nRead distribution: 9,000 reads/s across 3 nodes = ~3,000 each. Primary not overwhelmed by reads.\n\nCAP theorem in practice: you're choosing Consistency + Partition Tolerance. The tradeoff: synchronous replication adds write latency (wait for standby ACK). At 50 writes/s, this is negligible. For write-intensive systems, async replication trades RPO for throughput.\n\nCoordinates secured.`},
+      {text:"B) Asynchronous replication + continuous WAL archiving. Async for performance, WAL archive as the zero-loss backup.",wrong:true,
+       feed:`SYSTEM FAILURE — Async + WAL archive still has a loss window.\n\nWAL archiving happens on a schedule (every second, minute, etc.). Between the last WAL archive and the primary crash, writes exist only in primary memory. Those are lost.\n\nRPO = 0 requires synchronous confirmation from replica before the primary ACKs the write.\n\nTry again.`},
+      {text:"C) Quorum-based replication (2 of 3 nodes must ACK writes). Reads from any node.",wrong:true,
+       feed:`SYSTEM FAILURE — Quorum requires careful consistency level tuning to guarantee RPO = 0.\n\nWith 3 nodes and quorum writes (2/3), if you read from a node that missed the latest write (the non-quorum node), you get stale data. For RPO = 0, all nodes must be in sync on reads too, not just writes.\n\nFor your specific constraints (low write volume, home coordinate precision), synchronous full replication is safer.\n\nTry again.`},
+      {text:"D) Cassandra multi-datacenter replication with ALL consistency level on writes.",wrong:true,
+       feed:`SYSTEM FAILURE — Cassandra's data model doesn't fit relational coordinate data, and ALL is extreme.\n\nCassandra is optimized for wide-column, high-write, distributed workloads. Your navigation DB is relational and low-write. Migrating data models under crisis conditions is a risk multiplier.\n\nAlso: Cassandra ALL consistency blocks until every replica ACKs — one slow replica stalls all writes.\n\nTry again.`},
+    ],
+  ],
+  tags:["REPLICATION","CAP THEOREM","RTO/RPO","SYNC REPLICATION","FAILOVER","STANDBY"],
+  successNarrative:`Three nodes. Synchronous replication. Every write confirmed before ACK.
+
+Home coordinates locked across all replicas. The capsule engines spin up.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 6 — CRYSTAL CANYON — Write Scaling / CQRS
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 6 / 10 ── CRYSTAL CANYON",
+  biome:"CRYSTAL CANYON",
+  concept:"CQRS + WRITE SCALING",
+  art:`
+ /\\  /\\  /\\  /\\
+/  \\/  \\/  \\/  \\
+| CRYSTAL WALLS |
+ \\  /\\  /\\  /
+  \\/  \\/  \\/
+  [CAPSULE]
+  writes: BURST`,
+  archBefore:`
+  WRITES ──► DB (one model)
+  READS  ──► DB (same model)
+  write burst: DB can't
+  optimize for both`,
+  archAfter:`
+  WRITE ──► COMMAND ──► WRITE DB
+                └──► EVENT BUS
+  READ  ──► QUERY  ◄── READ MODEL
+                        (materialized)`,
+  narrative:`Crystal Canyon. The capsule's mineral scanner fires simultaneously from every surface — a write burst that happens on entry into every canyon.
+
+24,000 write operations per second flood the database for 90-second bursts. The same database also serves the real-time navigation display that needs complex read joins across 8 tables.
+
+The write burst degrades read performance. The complex read queries stall write throughput. The database is trying to optimize for two opposite workloads with one schema.`,
+  problem:`Write burst: 24,000 writes/second for 90-second windows
+Read pattern: complex joins across 8 tables for navigation display
+Problem: writes degrade reads; read locks block writes
+DB table design must satisfy both: fast bulk insert OR complex join — not both simultaneously
+Reads require: latest data within 500ms (near real-time, not exact)
+
+How do you separate these concerns?`,
+  rounds:[
+    [
+      {text:"A) Add more indexes to the write table to speed up reads during write bursts.",wrong:true,
+       feed:`SYSTEM FAILURE — More indexes slow writes, not speed reads under write pressure.\n\nEvery write must update every index. Adding indexes during a 24,000 write/s burst increases write cost per row — the opposite of what you need. Index optimization helps read performance at rest, not under concurrent write load.\n\nTry again.`},
+      {text:"B) Use table partitioning — split the write table by time range so each partition is smaller.",wrong:true,
+       feed:`SYSTEM FAILURE — Partitioning helps query pruning on large datasets, not concurrent write/read contention.\n\nPartitioning tells the query planner to skip old partitions on reads — useful for time-series queries. It doesn't reduce lock contention between concurrent writers and readers on the current partition.\n\nTry again.`},
+      {text:"C) Increase DB transaction isolation to SERIALIZABLE — ensure writes and reads never conflict.",wrong:true,
+       feed:`SYSTEM FAILURE — SERIALIZABLE isolation maximizes contention, not reduces it.\n\nSERIALIZABLE is the most restrictive isolation level — reads block writes and writes block reads even more aggressively. You'd see even worse degradation during write bursts.\n\nTry again.`},
+      {text:"D) Move reads to a reporting DB — nightly ETL copies data from the write DB to a separate read DB.",wrong:true,
+       feed:`SYSTEM FAILURE — Nightly ETL gives you 24-hour-stale read data.\n\nYour navigation display needs data within 500ms — not 24 hours. ETL is for analytics and reporting workloads, not real-time operational reads.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Use row-level locking instead of table-level locking to reduce read/write contention.",wrong:true,
+       feed:`SYSTEM FAILURE — Row-level locking is already the default in PostgreSQL; it doesn't solve schema mismatch.\n\nThe core problem isn't lock granularity — it's that your schema is optimized for neither fast bulk insert nor complex multi-table joins. Row-level locks don't change the schema design constraint.\n\nTry again.`},
+      {text:"B) Use read replicas with asynchronous replication — reads go to replicas, writes go to primary.",wrong:true,
+       feed:`SYSTEM FAILURE — Read replicas help read throughput, not write throughput, and don't solve schema mismatch.\n\nWith async replication and 24,000 writes/s, replicas lag during bursts — your 500ms read freshness requirement may not be met. Also, the complex 8-table join schema still performs poorly for bulk writes regardless of which node handles them.\n\nTry again.`},
+      {text:"C) Cache the 8-table join results with 1-second TTL — serve reads from cache during write bursts.",wrong:true,
+       feed:`SYSTEM FAILURE — Caching helps read throughput but doesn't reduce write contention on the DB.\n\nCache helps serve reads without hitting the DB — good. But 24,000 writes/s on a schema optimized for complex reads still saturates the write path. You need to separate the write model (optimized for fast insert) from the read model (optimized for joins).\n\nTry again.`},
+      {text:"D) Use MVCC (Multi-Version Concurrency Control) to serve reads from snapshots during writes.",wrong:true,
+       feed:`SYSTEM FAILURE — MVCC is already how PostgreSQL works internally — you can't enable it.\n\nPostgreSQL uses MVCC by default. It doesn't prevent write saturation. MVCC means readers don't block writers, but 24,000 writes/s still saturates I/O, WAL, and vacuum overhead regardless of read isolation.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Use an OLAP database (ClickHouse) for reads and keep PostgreSQL for writes. Replicate in real-time.",wrong:true,
+      feed:`SYSTEM FAILURE — OLAP databases are for analytical batch queries, not 500ms operational reads.\n\nClickHouse is optimized for large analytical scans, not low-latency operational queries for a navigation display. Real-time replication between PostgreSQL and ClickHouse also adds infrastructure complexity without solving the core schema separation problem.\n\nTry again.`},
+      {text:"B) Write to Kafka, consume into DB. Kafka absorbs the write burst, DB processes at its own rate.",wrong:true,
+      feed:`SYSTEM FAILURE — Kafka helps ingestion spikes but doesn't solve the read/write schema conflict.\n\nKafka buffering is useful — but the consumer still writes to the same DB with the same schema. Reads during the consumption window still compete with writes. The schema mismatch is the root issue.\n\nTry again.`},
+      {text:"C) Use a time-series database (InfluxDB) for the write burst — scanner data is time-series by nature.",wrong:true,
+      feed:`SYSTEM FAILURE — Time-series DB solves one problem, creates another.\n\nInfluxDB handles high-write time-series well — but your navigation display joins across 8 relational tables. InfluxDB doesn't support relational joins. You'd need to federate queries across InfluxDB and PostgreSQL — a worse architecture.\n\nTry again.`},
+      {text:"D) CQRS: separate Command (write) model and Query (read) model. Writes go to an insert-optimized table. An event bus propagates changes to a denormalized read model (materialized view) refreshed every 200ms.",wrong:false,
+       feed:`CORRECT — Command Query Responsibility Segregation (CQRS).\n\n• Write model: append-only table with no complex indexes — optimized purely for fast bulk insert\n• Read model: denormalized, pre-joined materialized view — complex joins precomputed, not executed on-demand\n• Event bus: propagates write events to refresh the read model every 200ms (within your 500ms requirement)\n\nWrite throughput: no longer constrained by read-optimized schema\nRead performance: no joins at query time — just a direct table read\nFreshness: 200ms update cycle meets the 500ms SLA\n\nCQRS shines exactly when read and write access patterns fundamentally differ. The tradeoff: eventual consistency between write and read models (200ms lag). Acceptable here.`},
+    ],
+  ],
+  tags:["CQRS","WRITE SCALING","READ MODEL","WRITE MODEL","MATERIALIZED VIEW","EVENT BUS"],
+  successNarrative:`Write model and read model separated. Bulk inserts flood the command store. The navigation display reads pre-joined views, unaffected.
+
+Crystal Canyon behind you. The capsule punches through the canyon wall.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 7 — FOREST OF DUPLICATION — Idempotency
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 7 / 10 ── FOREST OF DUPLICATION",
+  biome:"FOREST OF DUPLICATION",
+  concept:"IDEMPOTENCY",
+  art:`
+ ψψ ψψ ψψ ψψ ψψ
+ψ DUPLICATION ψ
+ψψ ψψ ψψ ψψ ψψ
+  [CAPSULE]
+  payment: retry
+  retry retry...`,
+  archBefore:`
+  CLIENT ──► PAYMENT SVC
+  timeout! retry!
+  ──► PAYMENT SVC again
+  ──► PAYMENT SVC again
+  = 3× CHARGED`,
+  archAfter:`
+  CLIENT ──► PAYMENT SVC
+  with idempotency-key: abc123
+  retry with same key:
+  ──► returns cached result
+  ──► NO duplicate charge`,
+  narrative:`The Forest of Duplication. Every action echoes. Every signal repeats.
+
+Your payment service is charging for capsule fuel purchases. Network timeout on the payment request — the client retries. The payment service processes the retry as a new request.
+
+The capsule operator has been charged 3 times for the same fuel purchase. The logs show 3 separate payment records for the same transaction.
+
+Network timeouts are normal. Retries are correct behavior. But duplicate charges are a disaster.`,
+  problem:`Scenario:
+  1. Client sends payment request: $450 for fuel
+  2. Payment service processes, DB write succeeds
+  3. Network times out BEFORE response reaches client
+  4. Client retries (correct behavior per spec)
+  5. Payment service sees new request, charges again
+  6. Client retries once more
+  7. Result: 3 charges, 1 intended
+
+The client WILL retry — this is by design. You cannot prevent retries.
+How do you make the payment service safe against duplicate requests?`,
+  rounds:[
+    [
+      {text:"A) Implement retry limits — client retries maximum 3 times, then fails permanently.",wrong:true,
+       feed:`SYSTEM FAILURE — Retry limits prevent infinite loops but don't prevent duplicate charges.\n\nThe client retries 3 times. All 3 retries reach the payment service. All 3 get charged. You've capped the damage at 3× but not fixed the root cause: the server can't distinguish a retry from a new request.\n\nTry again.`},
+      {text:"B) Use exponential backoff on retries — wait longer between each retry to reduce server load.",wrong:true,
+       feed:`SYSTEM FAILURE — Backoff spacing doesn't make duplicate requests safe.\n\nBackoff reduces retry frequency to avoid overwhelming the server — good practice for rate limiting. But whether the retry comes 1 second or 60 seconds after the original, the payment service still processes it as a new $450 charge.\n\nTry again.`},
+      {text:"C) Check if the exact same dollar amount was charged to the same account in the last 5 minutes — reject if so.",wrong:true,
+       feed:`SYSTEM FAILURE — Amount + account + time window is not a unique transaction identifier.\n\nA customer might legitimately buy two $450 fuel loads within 5 minutes. Your deduplication would block the second legitimate purchase. And an attacker can wait 6 minutes. This heuristic has both false positives and false negatives.\n\nTry again.`},
+      {text:"D) Make the client track whether payment was charged by polling a /payment-status endpoint before retrying.",wrong:true,
+       feed:`SYSTEM FAILURE — Polling before retry adds a race condition, not eliminates one.\n\nThe /payment-status endpoint also has network latency and can timeout. Now you have a nested retry problem. And polling requires the initial payment to have been recorded — but if the DB write failed (not just the response), status returns 'no payment' and the retry proceeds legitimately. This is fragile.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Use database unique constraints on (customer_id, amount, timestamp) to reject duplicates.",wrong:true,
+       feed:`SYSTEM FAILURE — Timestamp uniqueness has millisecond collisions and doesn't match retries.\n\nA retry arrives at a different timestamp than the original. (customer_id=X, amount=450, timestamp=T2) is a different row from (X, 450, T1) — the unique constraint doesn't catch it.\n\nAlso: two legitimate $450 purchases at different times would have different timestamps and both pass — which is correct but means the constraint provides no protection for retries.\n\nTry again.`},
+      {text:"B) Wrap the payment in a distributed transaction (two-phase commit) across client and server.",wrong:true,
+       feed:`SYSTEM FAILURE — Distributed transactions don't prevent retries from outside the transaction boundary.\n\nThe network timeout happens AFTER the payment commits on the server but BEFORE the ACK reaches the client. The client doesn't know the transaction succeeded. A 2PC between client and payment service doesn't help if the client can't receive the phase-2 commit confirmation.\n\nThis is exactly the Two Generals Problem — you cannot guarantee exactly-once delivery on an unreliable network.\n\nTry again.`},
+      {text:"C) Log all incoming requests to a deduplication table — check every request against the log and reject seen requests.",wrong:true,
+       feed:`SYSTEM FAILURE — Deduplication by what key?\n\nIf you deduplicate by request body (customer_id + amount), you block legitimate duplicate purchases. If you deduplicate by timestamp, retries have different timestamps. You need a client-generated unique key per logical transaction — not server-side body matching.\n\nTry again.`},
+      {text:"D) Use a saga pattern — break the payment into compensating transactions that can be rolled back if a duplicate is detected.",wrong:true,
+       feed:`SYSTEM FAILURE — Sagas handle failure recovery, not deduplication.\n\nA saga can compensate (refund) a duplicate charge after the fact — but it requires detecting the duplicate first. And detecting the duplicate requires knowing which requests are retries of the same logical operation. You still need an idempotency key.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Require the client to pre-register a payment intent before submitting — server holds the intent ID and matches it to the actual charge.",wrong:true,
+      feed:`SYSTEM FAILURE — Pre-registration is idempotency keys with extra steps.\n\nPre-registering a payment intent is how Stripe implements it — but the intent ID IS the idempotency key. You've described the same pattern more verbosely, and added a round-trip. The key insight is the deduplication lookup on retry, regardless of what you call the key.\n\nTry again.`},
+      {text:"B) Idempotency keys: client generates a unique UUID per logical payment, sends it as a header. Server stores (key → result) in a deduplication store. On retry with same key, return the cached result without processing again.",wrong:false,
+       feed:`CORRECT — Idempotency Keys.\n\nThe client generates key = UUID (e.g. 'pay_7f3a...') once per intended payment. All retries carry the same key.\n\nServer behavior:\n1. Check deduplication store for this key\n2. If found: return stored result immediately (no processing)\n3. If not found: process payment, store (key → result), return result\n\nAll retries receive the original result. Zero duplicate charges.\n\nKey properties:\n• Client-generated: server doesn't need to understand business intent\n• Dedup store TTL: keys expire after 24-72h (retries beyond that window are rare)\n• Atomic check-and-insert: use Redis SET NX (set-if-not-exists) to prevent race conditions between concurrent retries\n• This pattern powers Stripe, Braintree, and every serious payment API\n\nExactly-once semantics achieved.`},
+      {text:"C) Make payments exactly-once using Kafka's transactional producer — write the payment event to Kafka with exactly-once semantics.",wrong:true,
+       feed:`SYSTEM FAILURE — Kafka exactly-once is within the Kafka pipeline, not client-to-service.\n\nKafka transactional producers guarantee exactly-once delivery within a Kafka topic. But the client-to-payment-service HTTP call is outside Kafka — the network timeout issue is upstream of any Kafka producer. You still receive duplicate HTTP requests before they reach Kafka.\n\nTry again.`},
+      {text:"D) Use optimistic locking — add a version field to the payment record; concurrent writes fail if version mismatches.",wrong:true,
+       feed:`SYSTEM FAILURE — Optimistic locking prevents lost updates in concurrent edits, not duplicate inserts.\n\nOptimistic locking: read row with version=1, update only if version is still 1. This is for concurrent modifications of the SAME existing row. Your problem is creating DUPLICATE new rows for the same transaction. No existing row to version-check against.\n\nTry again.`},
+    ],
+  ],
+  tags:["IDEMPOTENCY","EXACTLY-ONCE","RETRY SAFETY","DEDUP KEY","NETWORK TIMEOUT"],
+  successNarrative:`Idempotency key store active. The operator's third retry returns the original payment result — no new charge. Fuel confirmed. One purchase.
+
+The forest stops echoing. The capsule pushes through.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 8 — SWAMP NETWORK — Circuit Breaker
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 8 / 10 ── SWAMP NETWORK",
+  biome:"SWAMP NETWORK",
+  concept:"CIRCUIT BREAKER",
+  art:`
+ ~.~.~.~.~.~.~
+~ SWAMP MIST  ~
+ ~.~.~.~.~.~.~
+ INVENTORY DOWN
+  [CAPSULE]
+  entire system
+  waiting...`,
+  archBefore:`
+  ORDER SVC ──► INVENTORY SVC
+               [DOWN - 30s timeout]
+  ORDER SVC ──► INVENTORY SVC
+               [DOWN - 30s timeout]
+  ALL THREADS BLOCKED`,
+  archAfter:`
+  ORDER SVC ──► CIRCUIT BREAKER
+               [OPEN - trips after 5 failures]
+               ↓ immediate fallback
+               cached/degraded response
+               [HALF-OPEN: probe recovery]`,
+  narrative:`The Swamp Network. Dense fog. Sticky connections. Services that start calls and never get responses.
+
+The Inventory Service is down — network timeout is 30 seconds. Every order request waits 30 seconds before failing. The Order Service has a thread pool of 200 threads.
+
+200 requests × 30-second wait = all 200 threads blocked simultaneously. The Order Service is now completely unresponsive — it can't process anything, even operations that don't need inventory.
+
+One downstream dependency has taken the entire system hostage.`,
+  problem:`Inventory Service: DOWN (30s timeout before error)
+Order Service thread pool: 200 threads
+Current behavior: every order waits 30s before failing
+Result: all 200 threads blocked → Order Service fully frozen
+Secondary impact: Payment, Shipping, User services also queuing on Order Service → cascading failure
+
+CRITICAL: Order Service must remain responsive even when Inventory is down
+Acceptable degraded mode: show "inventory unknown" instead of exact stock count
+
+How do you prevent one failing dependency from cascading into total system failure?`,
+  rounds:[
+    [
+      {text:"A) Reduce the timeout from 30 seconds to 3 seconds — threads fail faster and free up sooner.",wrong:true,
+       feed:`SYSTEM FAILURE — Shorter timeout delays cascade, doesn't prevent it.\n\nWith 3-second timeout and 200 threads: all 200 still fill up after ~200 concurrent order requests arrive. Threads still block, just for 3 seconds instead of 30. At high traffic, 200 threads saturate in seconds either way.\n\nYou've reduced the cascade severity but not the structural vulnerability.\n\nTry again.`},
+      {text:"B) Increase thread pool from 200 to 2,000 threads to absorb more concurrent waiting requests.",wrong:true,
+       feed:`SYSTEM FAILURE — More threads holding on a dead service = worse cascade.\n\n2,000 threads × 30-second timeout = 2,000 OS threads in WAIT state = massive memory consumption + context-switching overhead. The Inventory Service is still DOWN. You've increased the blast radius of a dependency failure.\n\nTry again.`},
+      {text:"C) Replicate the Inventory Service to 3 instances — if one is down, route to another.",wrong:true,
+       feed:`SYSTEM FAILURE — Replicas help when one instance fails, not when the entire service or its dependencies are down.\n\nIf the Inventory Service is down due to a database failure or a bad deployment, all 3 replicas are equally down. And you still haven't protected the Order Service from waiting — you've just increased the number of endpoints that don't respond.\n\nTry again.`},
+      {text:"D) Implement health checks — Order Service polls Inventory's /health endpoint before calling it.",wrong:true,
+       feed:`SYSTEM FAILURE — Health checks have a race condition between check and call.\n\n1. Health check: Inventory is healthy ✓\n2. Inventory goes down (between check and call)\n3. Order Service calls Inventory — 30-second timeout\n\nHealth checks don't prevent in-flight failures. And polling /health adds a round-trip to every request.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Use bulkhead pattern — allocate a fixed sub-pool of 20 threads specifically for Inventory calls. Other threads remain free.",wrong:true,
+       feed:`SYSTEM FAILURE — Bulkheads limit blast radius but don't prevent the freeze.\n\nWith a 20-thread bulkhead, Inventory calls can only consume 20 threads instead of 200 — good. But those 20 threads are still blocked for 30 seconds each. Inventory is still down. New inventory requests queue behind the blocked bulkhead.\n\nBulkheads are one tool — but you need something that stops CALLING a failed service entirely after it's proven to be down.\n\nTry again.`},
+      {text:"B) Make Inventory calls async — fire and forget, don't wait for response, continue order processing.",wrong:true,
+       feed:`SYSTEM FAILURE — Fire-and-forget makes inventory check meaningless.\n\nIf you don't wait for the inventory response, you can't use it in the order decision. You'd confirm orders regardless of inventory state — either overselling (items not in stock) or under-selling (rejecting valid orders). The async result arrives after the user has already received their response.\n\nTry again.`},
+      {text:"C) Add a fallback cache — if Inventory doesn't respond within 100ms, serve the last known inventory from cache.",wrong:true,
+       feed:`SYSTEM FAILURE — Fallback cache is half the solution but missing the key mechanism.\n\nFallback cache helps serve a degraded response — good. But without circuit breaking, the Order Service still attempts a network call to the dead Inventory Service on every request, waiting 100ms before falling back. 200 threads × 100ms fallback = still thread exhaustion under load.\n\nYou need to stop making calls to a known-bad service entirely.\n\nTry again.`},
+      {text:"D) Use service discovery to automatically route around the downed Inventory Service instance.",wrong:true,
+       feed:`SYSTEM FAILURE — Service discovery routes to healthy instances, but if the entire service is down, there are none.\n\nService discovery (Consul, Kubernetes services) routes to registered healthy instances. If all Inventory instances are unhealthy, service discovery has nowhere to route — calls still time out.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Circuit Breaker pattern: after 5 consecutive Inventory failures, the circuit OPENS. Open circuit: immediately return cached/degraded response without calling Inventory. After 30s, HALF-OPEN: probe one request. If it succeeds, CLOSE the circuit.",wrong:false,
+       feed:`CORRECT — Circuit Breaker Pattern (Hystrix/Resilience4j).\n\nThree states:\n• CLOSED (normal): requests flow through; failure count tracked\n• OPEN (tripped): after threshold failures, skip the call entirely — instant fallback, no network wait\n• HALF-OPEN (recovery probe): after timeout, allow one test request through to check if service recovered\n\nOrder Service behavior when circuit OPEN:\n• No thread waits on Inventory — instant response\n• Return "inventory unknown" (acceptable degraded mode per spec)\n• Order Service stays responsive for all other operations\n\nCombine with: bulkhead (limit Inventory threads) + fallback cache (serve last known values)\n\nCascade stopped. System stable. Inventory recovers independently.`},
+      {text:"B) Saga pattern with compensating transactions — if Inventory fails, automatically compensate the order.",wrong:true,
+       feed:`SYSTEM FAILURE — Sagas handle failure recovery after the fact, not real-time cascade prevention.\n\nA saga compensates a failed step by running a compensating transaction. But the cascade happens during the failure — all threads are already blocked before any compensation can occur. Sagas are for business-level rollback, not for protecting thread pools from network timeouts.\n\nTry again.`},
+      {text:"C) Reactive streams with backpressure — use Project Reactor/RxJava so Inventory calls apply backpressure instead of blocking.",wrong:true,
+       feed:`SYSTEM FAILURE — Backpressure slows the producer, doesn't protect against a dead consumer.\n\nBackpressure is useful when a consumer is overwhelmed — it signals the producer to slow down. But when Inventory is completely DOWN (not slow), backpressure keeps the reactive pipeline waiting indefinitely for a response that never comes.\n\nTry again.`},
+      {text:"D) Use gRPC with deadlines — set a 500ms deadline on all Inventory calls; gRPC cancels automatically.",wrong:true,
+       feed:`SYSTEM FAILURE — Deadlines reduce wait time but not call volume to a failing service.\n\n500ms deadline: every Inventory call still makes a network attempt, waits 500ms, fails. 200 threads × 500ms = still thread exhaustion under sustained load. You need to stop calling the service after it's proven to be down — not just fail faster.\n\nTry again.`},
+    ],
+  ],
+  tags:["CIRCUIT BREAKER","CASCADING FAILURE","BULKHEAD","FALLBACK","RESILIENCE","HALF-OPEN"],
+  successNarrative:`Circuit breaker trips. Open circuit — no more 30-second waits. Order Service stays responsive. Degraded mode: "inventory unknown" until service recovers.
+
+The swamp clears. Three more biomes to home.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 9 — QUANTUM RIFT — CAP Theorem & Partition
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 9 / 10 ── QUANTUM RIFT",
+  biome:"QUANTUM RIFT",
+  concept:"CAP THEOREM",
+  art:`
+  ≈≈≈ RIFT ≈≈≈
+ ≈             ≈
+≈  NODE A  |  B ≈
+≈  ──────  |  ──≈
+≈  NETWORK | SPLIT ≈
+ ≈             ≈
+  ≈≈≈≈≈≈≈≈≈≈≈≈`,
+  archBefore:`
+  NODE A ←──→ NODE B
+         SPLIT
+         ↑
+  cannot communicate
+  must choose:
+  serve stale OR reject?`,
+  archAfter:`
+  NODE A  [PARTITION]  NODE B
+  CHOICE: AP
+  serve with stale data
+  reconcile on reconnect
+  bank-grade: CP instead
+  (reject during partition)`,
+  narrative:`The Quantum Rift. Space-time bifurcation. Two data center nodes — Node A and Node B — are on opposite sides of the rift.
+
+Network partition detected. Node A and Node B cannot communicate.
+
+New write requests are arriving on Node A. The same data exists on Node B. They are now diverging.
+
+You must decide: do you keep accepting reads and writes (and risk inconsistency between nodes)? Or do you reject requests until the partition heals (and guarantee consistency at the cost of availability)?
+
+This is not a bug. This is the fundamental tradeoff of distributed systems.`,
+  problem:`Two database nodes: A and B
+Status: NETWORK PARTITION — nodes cannot communicate
+Partition duration: unknown (minutes to hours)
+Write traffic: arriving at both nodes simultaneously
+Current state: nodes are diverging (different writes on A and B)
+
+Your capsule's life support system reads from this DB.
+Your navigation system writes coordinates to this DB.
+
+The question: during a network partition, you CANNOT have both:
+  • Consistency (every read returns the latest write)
+  • Availability (every request gets a response)
+
+You MUST choose. Which system (life support vs navigation writes) gets which guarantee, and why?`,
+  rounds:[
+    [
+      {text:"A) Use a load balancer to route around the partition — direct all traffic to Node A only.",wrong:true,
+       feed:`SYSTEM FAILURE — Routing to one node doesn't heal the partition.\n\nYou can route all traffic to Node A — but Node B still exists and still receives some writes if any client is connected to it. When the partition heals, you have divergent data and no reconciliation strategy. You've hidden the partition, not handled it.\n\nTry again.`},
+      {text:"B) Implement conflict-free replicated data types (CRDTs) — data structures that auto-merge on reconnect.",wrong:true,
+       feed:`SYSTEM FAILURE — CRDTs solve merge semantics, not the during-partition decision.\n\nCRDTs (counters, sets, sequences) enable automatic conflict-free merging when partition heals — excellent for certain data types. But during the partition, you still need to decide: do you serve reads and writes (AP) or reject them (CP)? CRDTs answer "how to merge" not "what to do right now".\n\nTry again.`},
+      {text:"C) Use synchronous replication — all writes go to both nodes simultaneously; reject writes if both can't confirm.",wrong:true,
+       feed:`SYSTEM FAILURE — Synchronous replication across a partition means zero writes succeed.\n\nDuring a partition, Node A cannot reach Node B. Requiring both to confirm means every write times out and fails. You've chosen CP — but by accident and without understanding the tradeoff. Your navigation system can't log any coordinates until the partition heals.\n\nTry again.`},
+      {text:"D) Use eventual consistency for everything — both nodes accept all reads/writes, reconcile later.",wrong:true,
+       feed:`SYSTEM FAILURE — Eventual consistency for life support data is dangerous.\n\nLife support reads 'oxygen level: 98%' from Node A. Node B has 'oxygen level: 12%' from a sensor that only reached Node B. Your life support display shows a false-safe reading. Eventual consistency for safety-critical data can get you killed.\n\nYou need to think about which data can tolerate staleness and which cannot.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Use vector clocks to track causality — detect conflicting writes and present them to the operator for manual resolution.",wrong:true,
+       feed:`SYSTEM FAILURE — Vector clocks detect conflicts; they don't prevent unsafe reads during partition.\n\nVector clocks are a conflict detection mechanism for after the partition heals. During the partition, reads might still return stale data and writes might still conflict. You haven't specified what to DO during the partition.\n\nTry again.`},
+      {text:"B) Implement a quorum system (majority vote) — require N/2+1 nodes to agree before any read or write.",wrong:true,
+       feed:`SYSTEM FAILURE — During a partition with 2 nodes, quorum (2/2) is impossible.\n\nWith 2 nodes and quorum = 2, a partition makes quorum unreachable — all reads and writes are rejected. You've chosen CP (reject over inconsistency) but for ALL systems equally, including cases where staleness is acceptable.\n\nTry again.`},
+      {text:"C) Accept writes on both sides of the partition, then use last-write-wins (LWW) on reconnect.",wrong:true,
+       feed:`SYSTEM FAILURE — LWW silently discards writes.\n\nLast-write-wins means if Node A has coordinate=(10,20) written at T=100 and Node B has coordinate=(30,40) written at T=101, T=101 wins and T=100's write is permanently lost — silently. For navigation coordinates, the 'winning' write might be the wrong one.\n\nTry again.`},
+      {text:"D) Use a three-node cluster with a tie-breaker — the third node breaks partition ties via majority quorum.",wrong:true,
+       feed:`SYSTEM FAILURE — Three nodes help with quorum but don't answer your specific data-safety question.\n\nThree nodes (A, B, C) with quorum=2: during a partition where A is isolated from B+C, B+C form a quorum and continue serving. A is fenced. This is CP for the isolated side — but you still haven't defined which of your systems gets CP vs AP treatment.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Pause all operations until the partition heals. Queue all requests in memory and replay when reconnected.",wrong:true,
+      feed:`SYSTEM FAILURE — Pausing life support reads during a partition is life-threatening.\n\nYou cannot pause life support monitoring because the network has a problem. Queuing requests in memory also loses them on process restart. And the partition might last hours — you can't pause the capsule for hours.\n\nTry again.`},
+      {text:"B) Use saga with compensating transactions — accept all writes, and if conflicts found on reconnect, run compensation sagas.",wrong:true,
+      feed:`SYSTEM FAILURE — Compensation sagas address business process rollback, not data consistency.\n\nA compensation saga can reverse a business action (refund a charge, cancel an order). But 'compensating' a life support oxygen reading that was wrong during a partition doesn't make the crew retroactively safe during the time they had wrong readings.\n\nTry again.`},
+      {text:"C) CP for life support reads (reject reads if data might be stale — show ERROR rather than wrong value). AP for navigation writes (accept coordinates on both nodes, reconcile with timestamp on partition heal). Different consistency models for different data.",wrong:false,
+       feed:`CORRECT — Applying CAP Theorem by Data Criticality.\n\nCAP Theorem: during a network partition, you can have Consistency OR Availability — not both.\n\n• Life support (CP): wrong oxygen readings are deadly. Reject reads if node is potentially stale. Show ERROR, trigger alert. Safe degradation: operator knows to check manually.\n\n• Navigation writes (AP): losing a coordinate write is bad but recoverable. Accept writes on both nodes. On partition heal: reconcile using timestamps + conflict resolution strategy.\n\nThe insight: CAP is not a global system property — you can apply different tradeoffs to different data within the same system.\n\nSystems in practice:\n• CP: HBase, Zookeeper (financial transactions, config management)\n• AP: Cassandra, CouchDB (social feeds, product catalogs)\n• Most real systems: tunable consistency per operation`},
+      {text:"D) Use RAFT consensus algorithm — all nodes must agree on every write via leader election.",wrong:true,
+       feed:`SYSTEM FAILURE — RAFT is a CP protocol that rejects writes during partition without a quorum.\n\nRAFT is correct for coordination data (configuration, locks, leader election). But you've described applying one protocol to all your data — life support AND navigation — without differentiating criticality.\n\nThe answer involves choosing different guarantees for different data types, not applying one protocol uniformly.\n\nTry again.`},
+    ],
+  ],
+  tags:["CAP THEOREM","CONSISTENCY","AVAILABILITY","PARTITION TOLERANCE","CP vs AP","EVENTUAL CONSISTENCY"],
+  successNarrative:`Partition managed. Life support rejects stale reads — operators alerted. Navigation writes continue on both nodes, reconciled on heal.
+
+The rift closes. Final biome ahead. Home is close.`,
+},
+
+/* ══════════════════════════════════════════════════
+   BIOME 10 — TEMPORAL CORE — System Design at Scale
+══════════════════════════════════════════════════ */
+{
+  title:"BIOME 10 / 10 ── THE TEMPORAL CORE",
+  biome:"THE TEMPORAL CORE",
+  concept:"FULL SYSTEM SCALE",
+  art:`
+  ◈ ◈ ◈ ◈ ◈ ◈ ◈
+  ◈ CORE ACTIVE◈
+  ◈ 10M USERS  ◈
+  ◈ 500k req/s ◈
+  ◈ [CAPSULE]  ◈
+  ◈ ◈ ◈ ◈ ◈ ◈ ◈`,
+  archBefore:`
+  ALL 500k req/s
+  ──► single gateway
+  ──► single DB
+  ──► single cache
+  ──► single queue
+  EVERYTHING: MAXED`,
+  archAfter:`
+  CDN ──► LB cluster
+  API GW sharding
+  stateless services
+  DB: sharded + replicated
+  CACHE: distributed cluster
+  QUEUE: Kafka partitioned
+  ASYNC everywhere`,
+  narrative:`THE TEMPORAL CORE.
+
+The capsule has reached the origin point — home is a signal strength calculation away.
+
+But the Temporal Core is the capsule's final gauntlet: a simulation of Earth's peak traffic. 10 million concurrent users. 500,000 requests per second. Every system you've built across the previous 9 biomes is now stress-tested simultaneously.
+
+This is not a single problem. This is all problems at once.
+
+Design the complete architecture. No single bottleneck is acceptable. Everything you've learned — load balancing, caching, queues, microservices, replication, circuit breakers, CQRS, idempotency — must compose into a coherent whole.`,
+  problem:`Scale requirements:
+  • 10 million concurrent users
+  • 500,000 requests/second sustained
+  • Data: 50TB user data, growing 500GB/day
+  • Global users: 3 continents
+  • Write/Read ratio: 20/80
+  • SLA: 99.99% uptime, p99 latency < 200ms globally
+
+System must handle:
+  • Traffic spikes (10× baseline during events)
+  • Regional outages (one continent's DC going offline)
+  • Zero-downtime deployments
+  • Financial transactions (no data loss)
+
+What is the correct full-system architecture approach?`,
+  rounds:[
+    [
+      {text:"A) Vertical scaling: get the most powerful servers available. A single-node system is simpler to operate.",wrong:true,
+       feed:`SYSTEM FAILURE — Vertical scaling has a hard ceiling and creates a single point of failure.\n\nThe most powerful server in the world cannot serve 500,000 req/s for complex workloads. At 10×-spike traffic, it immediately exceeds capacity with no elasticity. One hardware failure = total outage for all 10 million users.\n\nTry again.`},
+      {text:"B) One massive Kubernetes cluster with 10,000 pods auto-scaling. Let K8s handle everything.",wrong:true,
+       feed:`SYSTEM FAILURE — K8s is a deployment platform, not a system architecture.\n\nK8s orchestrates containers — it doesn't design your data model, caching strategy, or database sharding. 10,000 pods of a poorly designed service still hit one database, one cache, one queue. K8s can't auto-scale your way out of architectural bottlenecks.\n\nTry again.`},
+      {text:"C) Global CDN for all traffic — serve everything from edge nodes as close to users as possible.",wrong:true,
+       feed:`SYSTEM FAILURE — CDNs serve static and cacheable content; they cannot execute dynamic business logic.\n\nA CDN can serve static assets, cached API responses, and edge compute for simple transformations. Financial transactions, user account updates, and real-time coordination cannot run at the edge without a complete backend architecture behind it.\n\nTry again.`},
+      {text:"D) Microservices for everything — decompose every function into its own service and let teams own them independently.",wrong:true,
+       feed:`SYSTEM FAILURE — Microservices without the rest of the architecture solve only deployment coupling.\n\n500 microservices with no load balancing, no caching, no DB sharding, no message queues, no circuit breakers — still overwhelmed at 500k req/s. Service decomposition is one dimension of the answer, not the complete answer.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Shard the database into 100 nodes by user_id — distribute 50TB across all shards.",wrong:true,
+       feed:`SYSTEM FAILURE — DB sharding alone doesn't address 9 other architectural concerns.\n\nSharding helps write throughput and data distribution — but 500k req/s still needs load balancing, caching to avoid hammering shards, queues to handle write bursts, circuit breakers against cascading failures, global replication for regional outage tolerance.\n\nSharding is one layer of the answer.\n\nTry again.`},
+      {text:"B) Implement aggressive caching at every layer — cache hit rate >95% reduces DB load to manageable levels.",wrong:true,
+       feed:`SYSTEM FAILURE — Caching handles reads; writes and cache invalidation remain unsolved.\n\nWith 80% read ratio, caching is critical — but 20% of 500k req/s = 100,000 write operations/second still hammer the DB. Cache invalidation at global scale across 3 continents introduces consistency challenges. Caching is one layer, not the architecture.\n\nTry again.`},
+      {text:"C) Use event sourcing — store all state changes as an immutable event log; derive current state from events.",wrong:true,
+       feed:`SYSTEM FAILURE — Event sourcing is an architecture pattern for auditability and replay, not a scaling solution by itself.\n\nEvent sourcing stores every state mutation as an event. It's excellent for financial audit trails and temporal queries. But at 100,000 writes/second, the event log itself needs sharding, replication, and all the same scaling infrastructure. It doesn't replace load balancing, caching, or circuit breakers.\n\nTry again.`},
+      {text:"D) Adopt a service mesh (Istio) — handles load balancing, circuit breaking, observability, and mutual TLS automatically.",wrong:true,
+       feed:`SYSTEM FAILURE — Service mesh manages service-to-service communication infrastructure, not application-level architecture.\n\nIstio/Linkerd provide traffic management, observability, and security between services. They don't shard your database, design your caching strategy, or partition your Kafka topics. Excellent tooling — but it's the plumbing, not the design.\n\nTry again.`},
+    ],
+    [
+      {text:"A) Monorepo + trunk-based development + aggressive feature flagging — keep everything in one codebase for operational simplicity.",wrong:true,
+      feed:`SYSTEM FAILURE — Deployment and development practices don't create system scalability.\n\nTrunk-based development and feature flags are excellent engineering practices for development velocity. They have no bearing on whether 500k req/s can be served, whether a regional outage causes global impact, or whether the database can handle 50TB and growing.\n\nTry again.`},
+      {text:"B) Composited architecture: Multi-region active-active deployment (3 continents). CDN for static + edge caching. LB cluster per region. Stateless microservices with auto-scaling. Distributed cache (Redis cluster). Sharded DB with sync replication within region, async across regions. Kafka for all async workloads. Circuit breakers between all services. Idempotency keys for all financial writes. CQRS for high-read services.",wrong:false,
+       feed:`CORRECT — Full Composited System Architecture.\n\nEvery concept you've deployed across 9 biomes now operates in concert:\n\n• MULTI-REGION ACTIVE-ACTIVE: one continent DC outage → other regions absorb traffic (no single point of failure)\n• CDN: static assets + cached API responses served at edge (reduces origin load ~60%)\n• LB CLUSTER: no single load balancer SPOF; multiple LBs per region behind anycast DNS\n• STATELESS MICROSERVICES: horizontal scaling per service; zero-downtime rolling deployments\n• REDIS CLUSTER: distributed cache with consistent hashing; hot keys spread across nodes\n• SHARDED DB: write throughput scales with shard count; sync replication within region (RPO=0); async cross-region (eventual)\n• KAFKA PARTITIONED: message throughput scales with partition count; consumer groups per service\n• CIRCUIT BREAKERS: every service-to-service call protected; cascades stopped at source\n• IDEMPOTENCY KEYS: all financial transactions exactly-once across retries\n• CQRS: read models serve 80% of traffic from pre-computed views; write models optimized for insert throughput\n\nThis is not a single architectural pattern — it's the composition of all patterns into a coherent system that can handle 500k req/s, survive regional outages, and deploy without downtime.\n\nYou're home.`},
+      {text:"C) Use a globally distributed database (Google Spanner / CockroachDB) — strong consistency at global scale, eliminates most architecture concerns.",wrong:true,
+       feed:`SYSTEM FAILURE — A globally distributed DB solves data consistency at scale, but not the other 9 concerns.\n\nSpanner/CockroachDB are impressive: globally consistent, highly available. But you still need: load balancing, caching (Spanner is not free), message queues for async workloads, circuit breakers, CDN, microservice decomposition, and idempotency for payments. Outsourcing the DB doesn't outsource the architecture.\n\nTry again.`},
+      {text:"D) Chaos engineering first — run Netflix-style chaos to find all failure points, then fix them one by one.",wrong:true,
+       feed:`SYSTEM FAILURE — Chaos engineering validates an existing architecture; it doesn't design one.\n\nChaos engineering (chaos monkey, game days) deliberately injects failures to verify resilience. It's a testing methodology for a system you've already built. Starting with chaos engineering before designing the architecture means you're randomly breaking a system that isn't designed to be resilient yet.\n\nTry again.`},
+    ],
+  ],
+  tags:["FULL ARCHITECTURE","MULTI-REGION","AUTO-SCALE","GLOBAL DISTRIBUTION","RESILIENCE","COMPOSITED"],
+  successNarrative:`All systems nominal.
+
+Ten biomes. Ten crises. Ten correct architectures — now composited into one.
+
+The Temporal Core recognizes the complete system design. Home coordinates confirmed across all replicas, all regions, all nodes.
+
+The capsule breaks free of the time distortion.
+
+YOU ARE HOME.`,
+},
+
+]; // end BIOMES
+
+/* ═══════════════════════════════════════════════════════
+   GAME STATE
+═══════════════════════════════════════════════════════ */
+const S = {
+  ch:0,          // current chapter index
+  round:0,       // 0,1,2 — which choice set
+  attempts:0,    // attempts this stage
+  totalAtt:0,    // all time
+  unlocked:[],   // concept tags
+  phase:'narr',  // narr | problem | choices | success
+};
+
+/* ═══════════════════════════════════════════════════════
+   HELPERS
+═══════════════════════════════════════════════════════ */
+function $(id){return document.getElementById(id);}
+
+function updateStats(){
+  $('s-ch').textContent=`${S.ch} / 10`;
+  $('s-prog').style.width=`${(S.ch/10)*100}%`;
+  $('s-att').textContent=S.attempts;
+  $('s-tot').textContent=S.totalAtt;
+}
+
+function updateTags(){
+  const c=$('concept-tags');
+  const allTags=BIOMES.flatMap(b=>b.tags);
+  const unique=[...new Set(allTags)];
+  c.innerHTML=unique.map(t=>`<span class="tag ${S.unlocked.includes(t)?'on':''}">${t}</span>`).join('');
+}
+
+function updateArch(unlocked){
+  const b=BIOMES[S.ch];
+  if(!b)return;
+  $('arch-diag').innerHTML=(unlocked?b.archAfter:b.archBefore)
+    .split('\n').map(l=>`<span class="${unlocked?'live':'dim'}">${l}</span>`).join('\n');
+}
+
+function updateIterBar(){
+  const bar=$('iter-bar');
+  bar.classList.add('visible');
+  for(let i=0;i<3;i++){
+    const pip=$(`pip${i}`);
+    pip.className='iter-pip';
+    if(i<S.round) pip.classList.add('done');
+    else if(i===S.round) pip.classList.add('active');
+  }
+  $('iter-label').textContent=`ATTEMPT ${S.round+1} OF 3`;
+}
+
+function type(el,text,speed,cb){
+  el.textContent='';
+  let i=0;
+  function tick(){
+    if(i<text.length){el.textContent+=text[i++];setTimeout(tick,speed);}
+    else if(cb) cb();
+  }
+  tick();
+}
+
+// Like type() but appends a blinking cursor span while typing, removes it on completion
+function typeWithCursor(el,text,speed,cb){
+  el.innerHTML='';
+  const textNode=document.createTextNode('');
+  const cursor=document.createElement('span');
+  cursor.className='blink';
+  cursor.textContent='█';
+  el.appendChild(textNode);
+  el.appendChild(cursor);
+  let i=0;
+  function tick(){
+    if(i<text.length){
+      textNode.textContent+=text[i++];
+      setTimeout(tick,speed);
+    } else {
+      cursor.remove();
+      if(cb) cb();
+    }
+  }
+  tick();
+}
+
+function clearMain(){
+  $('narrative').textContent='';
+  $('problem-text').textContent='';
+  $('pbox').className='problem-box';
+  $('choices-area').innerHTML='';
+  $('feedback').style.display='none';
+  $('feedback').className='';
+  $('action-btn').style.display='none';
+  $('action-btn2').style.display='none';
+  $('iter-bar').classList.remove('visible');
+}
+
+function setActionBtn(label,fn){
+  const btn=$('action-btn');
+  btn.textContent=label;
+  btn.style.display='inline-block';
+  btn.onclick=fn;
+}
+
+function setActionBtn2(label,fn){
+  const btn=$('action-btn2');
+  btn.textContent=label;
+  btn.style.display='inline-block';
+  btn.onclick=fn;
+}
+
+function hideActionBtns(){
+  $('action-btn').style.display='none';
+  $('action-btn2').style.display='none';
+}
+
+/* ═══════════════════════════════════════════════════════
+   GAME FLOW
+═══════════════════════════════════════════════════════ */
+const G={
+
+start(){
+  $('intro').classList.add('hidden');
+  G.loadBiome();
+},
+
+restart(){
+  S.ch=0;S.round=0;S.attempts=0;S.totalAtt=0;S.unlocked=[];S.phase='narr';
+  $('endscreen').classList.add('hidden');
+  updateStats();updateTags();
+  G.loadBiome();
+},
+
+loadBiome(){
+  S.round=0;S.attempts=0;S.phase='narr';
+  const b=BIOMES[S.ch];
+  clearMain();
+  $('chapter-label').textContent=b.title;
+  $('sl').textContent=`BIOME: ${b.biome}`;
+  $('sr').textContent='SYSTEMS NOMINAL';
+  $('biome-art').textContent=b.art;
+  updateArch(false);
+  updateStats();
+  updateTags();
+  G.showNarrative();
+},
+
+showNarrative(){
+  S.phase='narr';
+  const b=BIOMES[S.ch];
+  const el=$('narrative');
+  type(el,b.narrative,5,()=>{
+    setActionBtn('FACE THE CRISIS ▶',G.showProblem);
+  });
+},
+
+showProblem(){
+  const b=BIOMES[S.ch];
+  $('narrative').textContent='';
+  $('action-btn').style.display='none';
+  $('problem-text').textContent=b.problem;
+  $('pbox').className='problem-box visible';
+  S.phase='choices';
+  setActionBtn('CONSULT ON-CALL ENGINEERS ▶', ()=>{
+    hideActionBtns();
+    G.renderChoices();
+  });
+  setActionBtn2('TRY IT ON YOUR OWN ▶', ()=>{
+    hideActionBtns();
+    S.round=2;            // skip rounds 0 & 1, go straight to interactive round
+    G.renderChoices();
+  });
+},
+
+renderChoices(){
+  const b=BIOMES[S.ch];
+  $('choices-area').innerHTML='';
+  $('feedback').style.display='none';
+  $('action-btn').style.display='none';
+  updateIterBar();
+
+  if(S.round < 2){
+    // Rounds 0 & 1: auto-stream each wrong choice + failure reason sequentially
+    G.streamWrongRound();
+  } else {
+    // Round 2: interactive — correct answer is among the choices
+    const choices=b.rounds[S.round];
+    choices.forEach((ch,idx)=>{
+      const btn=document.createElement('button');
+      btn.className='choice-btn';
+      btn.textContent=ch.text;
+      btn.onclick=()=>G.pick(idx,btn);
+      $('choices-area').appendChild(btn);
+    });
+  }
+},
+
+streamWrongRound(){
+  const b=BIOMES[S.ch];
+  const choices=b.rounds[S.round];
+  const area=$('choices-area');
+  area.innerHTML='';
+
+  let idx=0;
+
+  function streamChoice(){
+    if(idx>=choices.length){
+      // All 4 streamed — show proceed button, let player control timing
+      const roundLabel = S.round === 0 ? 'SUPPORT TEAM ADVICE ▶' : 'YOUR CHANCE ▶';
+      setActionBtn(roundLabel, ()=>{
+        $('action-btn').style.display='none';
+        S.round++;
+        const notice=$('narrative');
+        updateIterBar();
+        type(notice,'>> INSUFFICIENT. The crisis deepens. New parameters emerging...',18,()=>{
+          setTimeout(()=>{
+            notice.textContent='';
+            G.renderChoices();
+          },1000);
+        });
+      });
+      return;
+    }
+
+    const ch=choices[idx];
+    S.attempts++;
+    S.totalAtt++;
+    updateStats();
+
+    // Block wrapper — neutral amber styling throughout, no red
+    const wrapper=document.createElement('div');
+    wrapper.style.cssText='border:1px solid var(--amber-dark);padding:10px 13px;margin-bottom:7px;background:var(--bg);';
+
+    // Label line — amber dim, same as inactive choice buttons
+    const labelEl=document.createElement('div');
+    labelEl.style.cssText='font-size:12px;color:var(--amber-dim);line-height:1.55;margin-bottom:0;';
+    wrapper.appendChild(labelEl);
+
+    // Failure reason — shown below label once label finishes, amber (readable, not alarming)
+    const failEl=document.createElement('div');
+    failEl.style.cssText='font-size:11.5px;color:var(--amber);line-height:1.7;border-top:1px solid var(--amber-dark);padding-top:6px;margin-top:6px;display:none;white-space:pre-wrap;';
+    wrapper.appendChild(failEl);
+
+    area.appendChild(wrapper);
+    wrapper.scrollIntoView({behavior:'smooth',block:'nearest'});
+
+    // Stream label
+    typeWithCursor(labelEl, ch.text, 11, ()=>{
+      // Label done — reveal and stream failure reason
+      failEl.style.display='block';
+      typeWithCursor(failEl, '✗ '+ch.feed, 7, ()=>{
+        idx++;
+        // Wait for the player to press any key before streaming the next choice
+        const prompt=document.createElement('div');
+        prompt.style.cssText='font-size:11px;color:var(--amber-dim);line-height:1.7;margin-top:6px;animation:blink 1s step-start infinite;';
+        prompt.textContent='▸ press any key to continue';
+        wrapper.appendChild(prompt);
+        prompt.scrollIntoView({behavior:'smooth',block:'nearest'});
+        const onKey=()=>{
+          document.removeEventListener('keydown',onKey);
+          prompt.remove();
+          streamChoice();
+        };
+        document.addEventListener('keydown',onKey);
+      });
+    });
+  }
+
+  streamChoice();
+},
+
+pick(idx,btn){
+  // Only invoked in round 2 (interactive)
+  const b=BIOMES[S.ch];
+  const ch=b.rounds[S.round][idx];
+  S.attempts++;
+  S.totalAtt++;
+  updateStats();
+
+  const allBtns=document.querySelectorAll('.choice-btn');
+  allBtns.forEach(b=>b.disabled=true);
+
+  const fb=$('feedback');
+
+  if(!ch.wrong){
+    // CORRECT
+    btn.className='choice-btn correct';
+    fb.className='ok';
+    fb.style.display='block';
+    fb.innerHTML='✓ '+ch.feed.replace(/\n/g,'<br>');
+    S.unlocked.push(...b.tags);
+    S.unlocked=[...new Set(S.unlocked)];
+    updateTags();
+    updateArch(true);
+    $('sr').textContent=`${b.concept} DEPLOYED`;
+    setActionBtn('PROCEED ▶',G.showSuccess);
+  } else {
+    // Wrong in round 2 — re-enable others after feedback pause
+    btn.className='choice-btn wrong';
+    fb.className='err';
+    fb.style.display='block';
+    fb.innerHTML='✗ '+ch.feed.replace(/\n/g,'<br>');
+    setTimeout(()=>{
+      allBtns.forEach(b2=>{
+        b2.disabled=false;
+        if(b2!==btn) b2.className='choice-btn';
+      });
+    },2000);
+  }
+},
+
+action(){/* bound dynamically */},
+
+action2(){/* bound dynamically */},
+
+showSuccess(){
+  $('pbox').className='problem-box';
+  $('choices-area').innerHTML='';
+  $('feedback').style.display='none';
+  $('iter-bar').classList.remove('visible');
+  $('action-btn').style.display='none';
+
+  const b=BIOMES[S.ch];
+  const el=$('narrative');
+
+  type(el,b.successNarrative,6,()=>{
+    const isLast=S.ch>=BIOMES.length-1;
+    if(isLast){
+      setActionBtn('COMPLETE MISSION ▶',G.showEnd);
+    } else {
+      setActionBtn('ENTER NEXT BIOME ▶',()=>{
+        S.ch++;
+        G.loadBiome();
+      });
+    }
+  });
+},
+
+showEnd(){
+  $('endscreen').classList.remove('hidden');
+  const art=`
+      *   .   *   .   *   .   *
+    .   ╔═══════════════════╗   .
+  *     ║  MISSION COMPLETE ║     *
+    .   ║  10 BIOMES SOLVED ║   .
+  *     ║   YOU ARE HOME    ║     *
+    .   ╚═══════════════════╝   .
+      *   .   *   .   *   .   *`;
+  $('end-art').textContent=art;
+  $('end-title').textContent='TEMPORAL CORE UNLOCKED';
+  $('end-body').innerHTML=`Ten biomes. Ten crises. Every system design fundamental deployed in sequence — and in composition.<br><br>You built: load balancing → caching → message queues → microservices → DB replication → CQRS → idempotency → circuit breakers → CAP-aware consistency → full composited architecture.<br><br>Each system depended on the one before it. That's the point. System design is not a list of patterns — it's understanding how they compose under real constraints.<br><br><span style="color:var(--amber)">Total attempts: ${S.totalAtt}</span>`;
+  $('end-tags').innerHTML=S.unlocked.map(t=>`<span class="tag on">${t}</span>`).join('');
+},
+
+/* called when action btn clicked — dynamically bound above */
+};
+
+
+</script>
+</body>
+</html>
